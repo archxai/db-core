@@ -51,7 +51,7 @@ The database is designed to maintain a strict hierarchy from document ingestion 
 
 4. **Verify Deployment:**
    - **Database**: Connect via port `5432` using the credentials in `.env`.
-   - **Adminer UI**: Open your browser and go to `http://localhost:8080`. and login with credentials defined in .env
+   - **Adminer UI**: Open your browser and go to `http://localhost:8080` or `http://ipaddress:8080`. and login with credentials defined in .env
 
 ---
 
