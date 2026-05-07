@@ -3,6 +3,13 @@ A robust PostgreSQL-based backend designed to store and manage the metadata, tra
 
 The database is containerized using **Docker**, ensuring a consistent environment across development and production, and includes an integrated administration interface via **Adminer**.
 
+## 📊 Database Schema
+The database is designed to maintain a strict hierarchy from document ingestion to final analysis. 
+
+- **Note** likely to be modified substantially during the development
+
+![ArchXAI Database Diagram](./docs/images/ArchXAI-db-diagram-26-03-27.png)
+
 ## 🚀 Features
 - **Automatic Schema Deployment**: Automatically initializes tables, indexes, and foreign key constraints upon first launch using the provided SQL script.
 - **Integrated Admin UI**: Comes with **Adminer**, a lightweight database management tool, accessible via a web browser.
