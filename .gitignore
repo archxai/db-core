@@ -1,0 +1,21 @@
+# --- Secrets and Configuration ---
+# Never commit the .env file as it contains database passwords
+# .env
+# After first commit, remove the comment from above so no later commits accidentally include true passwords 
+.env.local
+.env.*.local
+
+# --- Database Binaries ---
+# Ignore the actual PostgreSQL data directory. 
+# These are binary files that are huge and environment-specific.
+dbdata/postgres_archxai/
+
+# --- OS & IDE Files ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# --- Logs ---
+*.log
