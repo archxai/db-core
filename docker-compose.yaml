@@ -13,7 +13,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ./dbdata/ArchXAI-db-diagram-26-03-27.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./dbdata/ArchXAI-db-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       # - ./dbdata/generate_test_data.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
       - ${DB_DATA_PATH}:/var/lib/postgresql/data/pgdata
     healthcheck:      
