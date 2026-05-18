@@ -1,23 +1,28 @@
-# ArchXAI Database Infrastructure
-A robust PostgreSQL-based backend designed to store and manage the metadata, transcription results, and processing pipelines for the ArchXAI core modules, including HTR engine. This infrastructure provides a structured relational schema to track documents from raw imagery to final entity extraction and sentiment analysis.
+# ArchXAI Data Infrastructure
+A robust backend ecosystem designed to store and manage the metadata, transcription results, and raw imagery for the ArchXAI core modules. This infrastructure utilizes a hybrid storage approach: **PostgreSQL** for structured relational data and **MinIO** for S3-compatible object storage.
 
-The database is containerized using **Docker**, ensuring a consistent environment across development and production, and includes an integrated administration interface via **Adminer**.
+The entire stack is containerized using **Docker**, ensuring a consistent environment across development and production.
 
-## 📊 Database Schema
-The database is designed to maintain a strict hierarchy from document ingestion to final analysis. 
+## 🏗 System Architecture
+The infrastructure is split into two primary layers to optimize performance and scalability:
 
-- **Note** likely to be modified substantially during the development
+1.  **Relational Layer (PostgreSQL)**: Manages the hierarchy of documents, image metadata, HTR (Handwritten Text Recognition) results, and analytical metadata (NER, PII, Sentiment).
+2.  **Object Layer (MinIO)**: Stores the actual high-resolution images. The database stores a `storage_key` (based on a SHA256 hash), which points to the object in MinIO. This ensures **Content-Addressable Storage**, preventing duplicate images from wasting space.
 
 ![ArchXAI Database Diagram](./docs/images/ArchXAI-db-diagram-26-03-27.png)
 
 ## 🚀 Features
-- **Automatic Schema Deployment**: Automatically initializes tables, indexes, and foreign key constraints upon first launch using the provided SQL script.
-- **Integrated Admin UI**: Comes with **Adminer**, a lightweight database management tool, accessible via a web browser.
-- **Persistent Data Storage**: Utilizes Docker bind mounts to ensure that all database records and configurations are stored on the host machine, preventing data loss during container restarts.
-- **Timezone Synchronization**: Configurable timezone support (via `.env`) to ensure that `processed_at` and `created_at` timestamps match the local server time.
+- **Hybrid Storage Logic**: Seamless integration between SQL metadata and S3-compatible object storage.
+- **Automatic Provisioning**: 
+    - Automatically initializes database tables, indexes, and constraints.
+    - Automatically creates the required `archxai-images` bucket on first launch.
+- **Integrated Admin Interfaces**:
+    - **Adminer**: For database management and SQL queries.
+    - **MinIO Console**: For visual browsing and management of stored images.
+- **Persistent Data Storage**: All data (both DB records and binary images) are stored via Docker bind mounts on the host machine.
 - **Relational Hierarchy**: Optimized schema for the HTR pipeline: 
-  `Documents` $\rightarrow$ `Pictures` $\rightarrow$ `Texts` $\rightarrow$ `Metadata_Entities` / `Sentiment_Analysis`.
-- **PII Detection Support**: Dedicated tables for sensitive data (`Metadata_Sensitive`) to handle PII (Personally Identifiable Information) confirmation and tracking.
+  `Documents` $\rightarrow$ `Pictures` (MinIO Keys) $\rightarrow$ `Texts` $\rightarrow$ `Metadata_Entities`.
+- **PII Detection Support**: Dedicated tables for sensitive data (`Metadata_Sensitive`) to handle PII confirmation and tracking.
 
 ---
 
@@ -35,13 +40,19 @@ The database is designed to maintain a strict hierarchy from document ingestion 
    ```
 
 2. **Configure Environment Variables:**
-   Create a `.env` file in the root directory based on the template:
+   Create a `.env` file in the root directory:
    ```env
+   # Database Configuration
    DB_USER=archxai_user
    DB_PASSWORD=archxai_pass123
    DB_NAME=archxai_db
    DB_DATA_PATH=./dbdata/postgres_archxai
    TZ=Europe/Helsinki
+
+   # MinIO Configuration
+   MINIO_ROOT_USER=archxai_admin
+   MINIO_ROOT_PASSWORD=archxai_secure_password_123
+   MINIO_DATA_PATH=./minio_data
    ```
 
 3. **Launch the Infrastructure:**
@@ -50,51 +61,52 @@ The database is designed to maintain a strict hierarchy from document ingestion 
    ```
 
 4. **Verify Deployment:**
-   - **Database**: Connect via port `5432` using the credentials in `.env`.
-   - **Adminer UI**: Open your browser and go to `http://localhost:8080` or `http://ipaddress:8080`. and login with credentials defined in .env
-    - ![Adminer login](./docs/images/postgres-login.png)
+   - **PostgreSQL**: Connect via port `5432`.
+   - **Adminer UI**: Access `http://localhost:8080` (Login with DB credentials).
+   - **MinIO Console**: Access `http://localhost:9001` (Login with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`).
 
 ---
 
 ## ⚙️ Configuration Guide
 
-### Modifying Database Settings
-All primary credentials and paths are managed via the `.env` file. You do not need to edit the `docker-compose.yaml` for basic credential changes.
+### Environment Variables
+All primary credentials and paths are managed via the `.env` file.
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `DB_USER` | The superuser name for the Postgres instance | `archxai_user` |
-| `DB_PASSWORD` | The password for the superuser | `archxai_pass123` |
-| `DB_NAME` | The name of the primary application database | `archxai_db` |
-| `DB_DATA_PATH` | Local path on host to store DB files | `./dbdata/postgres_archxai` |
+| `DB_USER` | Postgres superuser name | `archxai_user` |
+| `DB_PASSWORD` | Postgres superuser password | `archxai_pass123` |
+| `DB_NAME` | Primary application database name | `archxai_db` |
+| `DB_DATA_PATH` | Host path for DB binary files | `./dbdata/postgres_archxai` |
+| `MINIO_ROOT_USER` | MinIO admin username | `archxai_admin` |
+| `MINIO_ROOT_PASSWORD`| MinIO admin password | `archxai_secure_password_123` |
+| `MINIO_DATA_PATH` | Host path for stored images | `./minio_data` |
 | `TZ` | System timezone for timestamps | `Europe/Helsinki` |
 
-### Changing Ports
-If port `5432` or `8080` is already in use on your host machine, modify the `ports` section in `docker-compose.yaml`:
+### Port Mapping
+If the default ports are occupied, modify the `ports` section in `docker-compose.yaml`:
 
-```yaml
-# Example: Changing Postgres port from 5432 to 5433
-ports:
-  - "5433:5432" # HostPort:ContainerPort
-
-# Example: Changing Adminer port from 8080 to 9000
-ports:
-  - "9000:8080"
-```
+| Service | Internal Port | Default External Port | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Postgres** | `5432` | `5432` | DB Connection |
+| **Adminer** | `8080` | `8080` | DB Management UI |
+| **MinIO API** | `9000` | `9000` | S3 API Access |
+| **MinIO Console**| `9001` | `9001` | Object Browser UI |
 
 ---
 
 ## 🔍 Management & Troubleshooting
 
-### Resetting the Database
-Since PostgreSQL only runs initialization scripts (`/docker-entrypoint-initdb.d/`) when the data directory is empty, you must delete the persistent volume to apply schema changes:
+### Resetting the Infrastructure
+To wipe all data (both database and images) and start fresh:
 
 ```bash
 # 1. Stop containers
 docker-compose down
 
-# 2. Remove the data folder (CAUTION: This deletes all your data!)
+# 2. Remove data folders (CAUTION: Permanent data loss!)
 rm -rf ./dbdata/postgres_archxai
+rm -rf ./minio_data
 
 # 3. Start again
 docker-compose up -d
@@ -103,26 +115,27 @@ docker-compose up -d
 ### Common Issues
 | Issue | Solution |
 | :--- | :--- |
-| `Tables not appearing in Adminer` | Ensure you have clicked on the database name (`archxai_db`) after logging in. |
-| `Permission Denied` on `dbdata` folder | This is normal. Docker creates these files as `root`. Use `sudo` to inspect them via CLI. |
-| `Connection Refused` | Check if the container is healthy using `docker ps`. If not, check logs: `docker logs archxai_db`. |
-| `Wrong Timestamps` | Ensure `TZ` is set in `.env` and restart the container. |
+| `Bucket not found` | Ensure the `minio-setup` container finished successfully. Check logs: `docker logs archxai_minio_setup`. |
+| `Connection Refused (MinIO)` | Verify that both port 9000 (API) and 9001 (Console) are open. |
+| `Tables not appearing` | In Adminer, ensure you have selected the `archxai_db` database after logging in. |
+| `Wrong Timestamps` | Check `TZ` in `.env` and restart containers. |
 
 ---
 
 ## 📁 Project Structure
 ```text
 archxai-db/
-├── .env                      # Environment variables (Secrets & Config)
-├── docker-compose.yaml       # Orchestration file
-└── dbdata/                   # Persistent storage directory
-    ├── ArchXAI-db-diagram.sql # Database schema definition
-    └── postgres_archxai/      # Actual binary DB files (Managed internally by the container)
+├── .env                      # Secrets & Config
+├── docker-compose.yaml       # Infrastructure orchestration
+├── dbdata/                   # PostgreSQL persistent storage
+│   ├── ArchXAI-db-schema.sql # Database schema definition
+│   └── postgres_archxai/     # Binary DB files
+└── minio_data/               # MinIO object storage (Images)
 ```
 
 ## 📜 Technical Specifications
-- **Engine**: PostgreSQL 18 (Alpine Linux)
-- **Admin Tool**: Adminer (Latest)
-- **Schema Type**: Relational (SQL)
-- **Storage Logic**: Bind-mounted volumes for host-side persistence.
-- **Healthcheck**: Integrated `pg_isready` check to ensure dependencies start in order.
+- **RDBMS**: PostgreSQL 18 (Alpine Linux)
+- **Object Store**: MinIO (S3-Compatible)
+- **DB Admin**: Adminer
+- **Storage Logic**: Content-Addressable Storage (SHA256)
+- **Healthcheck**: Integrated `pg_isready` and MinIO health API checks.
