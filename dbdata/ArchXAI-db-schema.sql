@@ -1,13 +1,14 @@
 -- =============================================================================
--- ArchXAI Database Schema (Segment-Aware Version)
--- Version: 2026-05-10
--- Description: Manages documents, images, segments, and lines.
+-- ArchXAI Database Schema (SSOT, Visualization & Mode Aware Version)
+-- Version: 2026-06-03
+-- Description: Manages documents, images, segments, and lines. 
+--              Includes support for boxed-image paths, automatic text propagation,
+--              and inference mode tracking.
 -- =============================================================================
 
 -- 1. TOP-LEVEL STRUCTURES
 -- -----------------------------------------------------------------------------
 
--- Basic document information
 CREATE TABLE IF NOT EXISTS "Documents" (
 	"document_id" SERIAL,
 	"document_type" VARCHAR(50) NOT NULL,
@@ -15,7 +16,6 @@ CREATE TABLE IF NOT EXISTS "Documents" (
 	PRIMARY KEY("document_id")
 );
 
--- Tracking the processing state of the pipeline
 CREATE TABLE IF NOT EXISTS "Processing_Status" (
 	"document_id" INTEGER NOT NULL,
 	"status" VARCHAR(20) NOT NULL,
@@ -25,12 +25,12 @@ CREATE TABLE IF NOT EXISTS "Processing_Status" (
 	PRIMARY KEY("document_id")
 );
 
--- Image metadata
 CREATE TABLE IF NOT EXISTS "Pictures" (
 	"picture_id" SERIAL,
 	"document_id" INTEGER NOT NULL,
-	"sha256_hash" CHAR(64) UNIQUE, -- Prevents duplicate physical storage
-	"file_path" TEXT NOT NULL,     -- MinIO storage key
+	"sha256_hash" CHAR(64) UNIQUE,
+	"file_path" TEXT NOT NULL,
+	"boxed_image_path" TEXT,
 	"archive_origin" VARCHAR(50),
 	"collection_type" VARCHAR(100),
 	"digitized_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -40,27 +40,27 @@ CREATE TABLE IF NOT EXISTS "Pictures" (
 -- 2. HANDWRITTEN TEXT RECOGNITION (HTR)
 -- -----------------------------------------------------------------------------
 
--- Master transcriptions (One per image/model version)
 CREATE TABLE IF NOT EXISTS "Texts" (
 	"text_id" SERIAL,
 	"document_id" INTEGER NOT NULL,
 	"picture_id" INTEGER,
-	"raw_text" TEXT NOT NULL,
+	"original_raw_text" TEXT NOT NULL, 
+	"corrected_text" TEXT,             
 	"raw_text_sha256" CHAR(64),
 	"confidence_score" REAL,
 	"language_code" VARCHAR(10),
 	"model_version" VARCHAR(100),
+	"inference_mode" VARCHAR(20),      -- NEW: Tracks if 'Fast', 'Balanced', or 'Detailed' was used
 	"text_origin" VARCHAR(50),
 	"processed_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	"last_corrected_at" TIMESTAMP,
 	PRIMARY KEY("text_id")
 );
 
--- Text Segments (Larger regions like paragraphs or columns)
 CREATE TABLE IF NOT EXISTS "Text_Segments" (
 	"segment_id" SERIAL,
 	"text_id" INTEGER NOT NULL,
 	"segment_number" INTEGER NOT NULL,
-	"segment_text" TEXT,
 	"confidence_score" REAL,
 	"bbox_xmin" REAL,
 	"bbox_ymin" REAL,
@@ -70,11 +70,10 @@ CREATE TABLE IF NOT EXISTS "Text_Segments" (
 	PRIMARY KEY("segment_id")
 );
 
--- Text Lines (Granular level, linked to segments)
 CREATE TABLE IF NOT EXISTS "Text_Lines" (
 	"line_id" SERIAL,
 	"text_id" INTEGER NOT NULL,
-	"segment_id" INTEGER,           -- Link to the parent segment
+	"segment_id" INTEGER,
 	"line_number" INTEGER NOT NULL,
 	"line_text" TEXT NOT NULL,
 	"confidence_score" REAL,
@@ -82,6 +81,8 @@ CREATE TABLE IF NOT EXISTS "Text_Lines" (
 	"bbox_ymin" REAL,
 	"bbox_xmax" REAL,
 	"bbox_ymax" REAL,
+	"is_corrected" BOOLEAN DEFAULT false,
+	"corrected_at" TIMESTAMP,
 	"created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 	PRIMARY KEY("line_id")
 );
@@ -174,3 +175,23 @@ ALTER TABLE "Sentiment_Analysis" ADD FOREIGN KEY("text_id") REFERENCES "Texts"("
 ALTER TABLE "Metadata_General" ADD FOREIGN KEY("document_id") REFERENCES "Documents"("document_id") ON DELETE CASCADE;
 ALTER TABLE "Document_Keywords" ADD FOREIGN KEY("document_id") REFERENCES "Documents"("document_id") ON DELETE CASCADE;
 ALTER TABLE "Document_Keywords" ADD FOREIGN KEY("keyword_id") REFERENCES "Keywords"("keyword_id") ON DELETE CASCADE;
+
+-- 6. AUTOMATION: PROPAGATION TRIGGERS
+-- -----------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION update_master_text()
+RETURNS TRIGGER AS $$BEGIN
+    UPDATE "Texts"
+    SET "corrected_text" = (
+        SELECT string_agg("line_text", E'\n' ORDER BY "line_number")
+        FROM "Text_Lines"
+        WHERE "text_id" = NEW."text_id"
+    ),
+    "last_corrected_at" = CURRENT_TIMESTAMP
+    WHERE "text_id" = NEW."text_id";
+    RETURN NEW;
+END;$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_update_master_text
+AFTER INSERT OR UPDATE ON "Text_Lines"
+FOR EACH ROW EXECUTE FUNCTION update_master_text();
