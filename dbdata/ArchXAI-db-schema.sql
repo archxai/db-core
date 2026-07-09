@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS "Pictures" (
 	PRIMARY KEY("picture_id")
 );
 
--- 2. HANDWRITTEN TEXT RECOGNITION (HTR)
+-- 2. TEXT RECOGNITION (HTR / OCR)
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS "Texts" (
@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS "Texts" (
 	"confidence_score" REAL,
 	"language_code" VARCHAR(10),
 	"model_version" VARCHAR(100),
+	"model_details" JSONB,
 	"inference_mode" VARCHAR(20),      -- NEW: Tracks if 'Fast', 'Balanced', or 'Detailed' was used
 	"text_origin" VARCHAR(50),
 	"processed_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
