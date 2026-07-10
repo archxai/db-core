@@ -1,3 +1,4 @@
+db-core/readme.md
 # ArchXAI Data Infrastructure
 A robust backend ecosystem designed to store and manage the metadata, transcription results, and raw imagery for the ArchXAI core modules. This infrastructure utilizes a hybrid storage approach: **PostgreSQL** for structured relational data and **MinIO** for S3-compatible object storage.
 
@@ -9,7 +10,20 @@ The infrastructure is split into two primary layers to optimize performance and 
 1.  **Relational Layer (PostgreSQL)**: Manages the hierarchy of documents, image metadata, HTR (Handwritten Text Recognition) results, and analytical metadata (NER, PII, Sentiment).
 2.  **Object Layer (MinIO)**: Stores the actual high-resolution images. The database stores a `storage_key` (based on a SHA256 hash), which points to the object in MinIO. This ensures **Content-Addressable Storage**, preventing duplicate images from wasting space.
 
-![ArchXAI Database Diagram](./docs/images/ArchXAI-db-diagram-26-03-27.png)
+![ArchXAI Database Diagram](./docs/images/schema-visualization.png)
+
+---
+
+### 🔄 OCR & Language Detection Integration
+The infrastructure integrates with the OCR pipeline as follows:
+
+- **OCR Service** (`ocr-api`): Processes images, stores results in PostgreSQL + MinIO, and calls the language detection service for `input_language_code` + detected languages.
+- **Language Detection Service** (`langdetect-archxai`): Dedicated container with FastText model (`lid.176.ftz`) to predict language probabilities (`{"en": 0.98, "fi": 0.02}`).
+- **Network**: All services communicate via the `archxai-internal` Docker network.
+
+> ✅ OCR containers (`ocr-api`) must attach to `archxai-internal` to write to DB/MinIO and call `langdetect-archxai`.
+
+---
 
 ## 🚀 Features
 - **Hybrid Storage Logic**: Seamless integration between SQL metadata and S3-compatible object storage.
@@ -23,6 +37,9 @@ The infrastructure is split into two primary layers to optimize performance and 
 - **Relational Hierarchy**: Optimized schema for the HTR pipeline: 
   `Documents` $\rightarrow$ `Pictures` (MinIO Keys) $\rightarrow$ `Texts` $\rightarrow$ `Metadata_Entities`.
 - **PII Detection Support**: Dedicated tables for sensitive data (`Metadata_Sensitive`) to handle PII confirmation and tracking.
+- **Language Detection Support**:
+  - `Languages` table → normalized reference for language codes (`"en"`, `"fi"`, etc.)
+  - `Text_Language_Detections` table → store per-OCR language probabilities with rank
 
 ---
 
@@ -40,7 +57,7 @@ The infrastructure is split into two primary layers to optimize performance and 
    ```
 
 2. **Configure Environment Variables:**
-   Create a `.env` file in the root directory:
+   Create a `.env` file in the root directory (or use the provided .env sample file as a basis):
    ```env
    # Database Configuration
    DB_USER=archxai_user
@@ -138,4 +155,6 @@ archxai-db/
 - **Object Store**: MinIO (S3-Compatible)
 - **DB Admin**: Adminer
 - **Storage Logic**: Content-Addressable Storage (SHA256)
+- **Language Detection**: FastText `lid.176.ftz` (via separate `langdetect-archxai` container)
+- **OCR Integration**: `ocr-api` ↔ `langdetect-archxai` via `http://langdetect-archxai/detectlanguage`
 - **Healthcheck**: Integrated `pg_isready` and MinIO health API checks.

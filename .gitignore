@@ -22,3 +22,5 @@ Thumbs.db
 
 # --- Minio_data ---
 /minio_data/
+
+Old*.sql

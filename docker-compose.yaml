@@ -1,8 +1,11 @@
 services:
-  postgres-archxai:  # Muutettu: _ -> -
+  # --- PostgreSQL Database ---
+  postgres-archxai:
     image: postgres:18-alpine
-    container_name: archxai_db # Container name voi olla, mutta service name on se, jota käytetään verkossa
+    container_name: archxai_db
     restart: unless-stopped    
+    networks:
+      - archxai-internal
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -21,26 +24,31 @@ services:
       retries: 5
       start_period: 15s
 
-  adminer-archxai: # Muutettu: _ -> -
+  # --- Database Management UI ---
+  adminer-archxai:
     image: adminer:latest
     container_name: adminer_archxai
     restart: unless-stopped
+    networks:
+      - archxai-internal
     ports:
       - "8080:8080"
     environment:
-      - ADMINER_DEFAULT_SERVER=postgres-archxai # Päivitetty: täsmää palvelimen nimeen
+      - ADMINER_DEFAULT_SERVER=postgres-archxai
       - ADMINER_DEFAULT_PORT=5432
     depends_on:
       - postgres-archxai
 
-  # --- OBJECT STORAGE (MinIO) ---
-  minio-archxai: # Muutettu: _ -> -
+  # --- MinIO Object Storage ---
+  minio-archxai:
     image: minio/minio:latest
     container_name: archxai_minio
     restart: unless-stopped
+    networks:
+      - archxai-internal
     ports:
-      - "9000:9000"        # API port
-      - "9001:9001"        # Web Console port
+      - "9000:9000"
+      - "9001:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
@@ -55,12 +63,14 @@ services:
       timeout: 5s
       retries: 5
 
-  # --- AUTOMATIC BUCKET CREATOR ---
-  minio-setup: # Muutettu: _ -> -
+  # --- MinIO Bucket Provisioning ---
+  minio-setup:
     image: minio/mc:latest
     container_name: archxai_minio_setup
+    networks:
+      - archxai-internal
     depends_on:
-      minio-archxai: # Päivitetty: täsmää palvelimen nimeen
+      minio-archxai:
         condition: service_healthy
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
@@ -71,3 +81,26 @@ services:
       mc mb myminio/archxai-images || true;
       mc anonymous set public myminio/archxai-images || true;
       echo 'Bucket archxai-images is ready!';"
+
+  # --- Language Detection Service ---
+  langdetect-archxai:
+    build:
+      context: ./langdetect # Path to the local folder containing Dockerfile and models
+      dockerfile: Dockerfile
+    container_name: langdetect_api
+    restart: unless-stopped
+    ports:
+      - "8101:80" # Map host port 8101 to container port 80
+    networks:
+      - archxai-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+# --- NETWORK DEFINITION ---
+networks:
+  archxai-internal:
+    driver: bridge
+    name: archxai-internal
