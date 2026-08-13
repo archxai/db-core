@@ -46,9 +46,8 @@ CREATE TABLE IF NOT EXISTS "Documents" (
     "created_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "deleted_at" TIMESTAMP WITH TIME ZONE,
-    CONSTRAINT "chk_document_type" CHECK (
-        "document_type" ~ '^[A-Za-z0-9 _\-().,]+$' 
-        AND LENGTH(TRIM("document_type")) > 0
+    CONSTRAINT "chk_document_type" CHECK (        
+        LENGTH(TRIM("document_type")) > 0
     )
 ) WITH (fillfactor = 80);
 
