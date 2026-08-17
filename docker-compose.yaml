@@ -99,7 +99,24 @@ services:
       timeout: 5s
       retries: 3
 
-# --- NETWORK DEFINITION ---
+  # --- Data Retriever API ---
+  data-retriever:
+    build:
+      context: ./data-retriever
+      dockerfile: Dockerfile
+    container_name: data_retriever
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres-archxai:5432/${DB_NAME}
+    depends_on:
+      postgres-archxai:
+        condition: service_healthy
+
+# ---NETWORK DEFINITION ---
 networks:
   archxai-internal:
     driver: bridge

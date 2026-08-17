@@ -24,3 +24,15 @@ Thumbs.db
 /minio_data/
 
 Old*.sql
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+*.egg-info/
+dist/
+build/
