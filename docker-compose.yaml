@@ -99,6 +99,23 @@ services:
       timeout: 5s
       retries: 3
 
+ # --- Image Enhancement Service ---
+  image-enhance-archxai:
+    build:
+      context: ./image-enhance
+      dockerfile: Dockerfile
+    container_name: image_enhance_api
+    restart: unless-stopped
+    ports:
+      - "8102:80"
+    networks:
+      - archxai-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
 # --- NETWORK DEFINITION ---
 networks:
   archxai-internal:
