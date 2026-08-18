@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS "Texts" (
     "confidence_score" REAL CHECK ("confidence_score" IS NULL OR ("confidence_score" >= 0 AND "confidence_score" <= 1)),
     "user_chosen_language" VARCHAR(10),
     "detected_language_code" VARCHAR(10),
-    "model_version" VARCHAR(100),
+    "model_version" VARCHAR(200),
     "model_details" JSONB,
     "inference_mode" inference_mode DEFAULT 'Balanced',
     "text_origin" text_origin NOT NULL DEFAULT 'OCR',
@@ -373,3 +373,18 @@ LEFT JOIN "Pictures" p ON d."document_id" = p."document_id"
 LEFT JOIN "Texts" t ON d."document_id" = t."document_id"
 WHERE d."deleted_at" IS NULL
 GROUP BY d."document_id";
+
+-- =============================================================================
+-- 8. POLYGON STORAGE MIGRATION (Add to store accurate line boundaries)
+-- =============================================================================
+
+-- Add polygon_coords column to Text_Lines
+ALTER TABLE "Text_Lines" 
+ADD COLUMN IF NOT EXISTS "polygon_coords" JSONB;
+
+-- Create index for polygon lookups
+CREATE INDEX IF NOT EXISTS "idx_lines_polygon" ON "Text_Lines" ("text_id") 
+WHERE "polygon_coords" IS NOT NULL;
+
+COMMENT ON COLUMN "Text_Lines"."polygon_coords" IS 
+'Array of polygon vertices as [[x1,y1], [x2,y2], [x3,y3], ...] for accurate line boundary reproduction';
