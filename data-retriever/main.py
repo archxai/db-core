@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from database import get_db
-from models import Document, Text
+from models import Document, Text, MetadataGeneral, DocumentKeyword
 from schemas import DocumentsResponse, DocumentSchema
 
 app = FastAPI(title="ArchXAI API", version="0.1.0")
@@ -12,11 +12,13 @@ app = FastAPI(title="ArchXAI API", version="0.1.0")
 
 @app.get("/documents", response_model=DocumentsResponse)
 async def get_all_documents(db: AsyncSession = Depends(get_db)):
-    """Fetch all documents with their texts and lines."""
+    """Fetch all documents with their texts, lines, metadata, and keywords."""
     query = (
         select(Document)
         .options(
-            selectinload(Document.texts).selectinload(Text.lines)
+            selectinload(Document.texts).selectinload(Text.lines),
+            selectinload(Document.doc_metadata),
+            selectinload(Document.keywords).selectinload(DocumentKeyword.keyword)
         )
         .where(Document.deleted_at.is_(None))
         .order_by(Document.document_id.desc())
