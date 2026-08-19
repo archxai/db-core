@@ -6,6 +6,7 @@ FastAPI microservice for image enhancement and preprocessing.
 import logging
 from typing import List
 
+import cv2
 from fastapi import FastAPI, HTTPException
 
 from func_image_enhance import (
@@ -14,6 +15,7 @@ from func_image_enhance import (
     encode_image_to_base64,
     process_enhancement,
     process_preprocessing,
+    analyze_image_quality,
 )
 from schemas.image_enhance import (
     EnhanceRequest,
@@ -38,7 +40,7 @@ app = FastAPI(
 )
 
 AVAILABLE_METHODS = ["default", "contrast", "binary", "sharpen", "denoise", "upscale"]
-PREPROCESSING_METHODS = ["denoise", "denoise_strong", "stretch", "none"]
+PREPROCESSING_METHODS = ["auto", "denoise", "denoise_strong", "clahe", "stretch", "none"]
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -64,10 +66,56 @@ async def root() -> dict:
             "enhance_batch": "POST /enhance/batch",
             "enhance_all_methods": "POST /enhance/all",
             "preprocess": "POST /preprocess",
+            "analyze": "POST /analyze",
         },
         "enhance_methods": AVAILABLE_METHODS,
-        "preprocess_methods": PREPROCESSING_METHODS,
+        "preprocessing_methods": PREPROCESSING_METHODS,
     }
+
+
+@app.post("/analyze")
+async def analyze_image(request: PreprocessRequest):
+    """
+    Analyze image quality and get preprocessing recommendations.
+    
+    Returns detailed metrics about the image and suggests the best
+    preprocessing method based on detected issues.
+    
+    Example response:
+    {
+        "original_size_bytes": 7143796,
+        "metrics": {
+            "contrast": 0.18,
+            "brightness": 180.5,
+            "dynamic_range": 0.65,
+            "noise_level": 0.25,
+            "bleed_through": 0.35,
+            "overall_quality": 72.5,
+            "recommended_method": "denoise",
+            "issues_detected": ["low_contrast"]
+        },
+        "recommended_method": "denoise",
+        "quality_score": 72.5,
+        "issues": ["low_contrast"]
+    }
+    """
+    try:
+        image_np, original_size = decode_base64_image(request.image_base64)
+        gray = cv2.cvtColor(image_np, cv2.COLOR_RGB2GRAY)
+        
+        metrics = analyze_image_quality(gray)
+        
+        return {
+            "original_size_bytes": original_size,
+            "metrics": metrics,
+            "recommended_method": metrics["recommended_method"],
+            "quality_score": metrics["overall_quality"],
+            "issues": metrics["issues_detected"],
+        }
+        
+    except Exception as e:
+        logger.error(f"Analysis failed: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.post("/enhance", response_model=EnhanceResponse)
@@ -197,25 +245,18 @@ async def enhance_all_methods(request: EnhanceAllMethodsRequest) -> EnhanceAllMe
 @app.post("/preprocess", response_model=PreprocessResponse)
 async def preprocess_image(request: PreprocessRequest) -> PreprocessResponse:
     """
-    Preprocess image for historical manuscripts using LIGHT DENOISING ONLY.
-    
-    NO CLAHE - CLAHE tends to over-amplify bleed-through and wash out text.
+    Preprocess image for historical manuscripts.
     
     Methods:
-    - denoise: Light non-local means denoising (recommended, default)
-               - Removes noise and mild bleed-through
-               - Preserves original text contrast and characteristics
-    
-    - denoise_strong: Stronger denoising for very degraded documents
-                      - More aggressive noise removal
-                      - May slightly soften edges
-    
-    - stretch: Mild histogram normalization
-               - Just normalizes intensity range
-               - Does NOT amplify contrast like CLAHE
-    
+    - auto: Automatically detect best method based on image quality (recommended)
+    - denoise: Light non-local means denoising (recommended)
+    - denoise_strong: Stronger denoising for very noisy documents
+    - clahe: Light CLAHE for subtle contrast enhancement
+    - stretch: Mild histogram stretch (preserves contrast, just normalizes range)
     - none: No preprocessing - return grayscale copy
-            - Use this if document is already clean
+    
+    The 'auto' method analyzes the image and selects the best preprocessing
+    based on detected issues (low contrast, noise, bleed-through, etc.)
     """
     if request.method not in PREPROCESSING_METHODS:
         raise HTTPException(
@@ -238,7 +279,7 @@ async def preprocess_image(request: PreprocessRequest) -> PreprocessResponse:
             preprocessed_size_bytes=preprocessed_size if request.return_base64 else None,
             method_used=method_used,
             original_size_bytes=original_size,
-            description="Light denoised grayscale image"
+            description="Preprocessed image"
         )
         
     except ValueError as e:

@@ -79,8 +79,8 @@ class PreprocessRequest(BaseModel):
     
     image_base64: str = Field(..., description="Base64-encoded PNG/JPEG image")
     method: str = Field(
-        default="denoise",
-        description="Method: 'denoise' (light, recommended), 'denoise_strong', 'stretch', or 'none'"
+        default="auto",
+        description="Method: 'auto' (recommended), 'denoise', 'denoise_strong', 'clahe', 'stretch', 'none'"
     )
     return_base64: bool = Field(default=True)
 
@@ -93,7 +93,7 @@ class PreprocessResponse(BaseModel):
     preprocessed_size_bytes: Optional[int] = Field(None)
     method_used: str
     original_size_bytes: int
-    description: str = "Light denoised grayscale image"
+    description: str = "Preprocessed image"
 
 
 class HealthResponse(BaseModel):
@@ -105,4 +105,4 @@ class HealthResponse(BaseModel):
     available_methods: List[str] = [
         "default", "contrast", "binary", "sharpen", "denoise", "upscale"
     ]
-    preprocessing_methods: List[str] = ["denoise", "denoise_strong", "stretch", "none"]
+    preprocessing_methods: List[str] = ["auto", "denoise", "denoise_strong", "clahe", "stretch", "none"]
