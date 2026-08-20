@@ -79,7 +79,8 @@ services:
       /bin/sh -c "
       mc alias set myminio http://minio-archxai:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
       mc mb myminio/archxai-images || true;
-      mc anonymous set public myminio/archxai-images || true;
+      # Remove or comment the below line to prevent public access
+      # mc anonymous set public myminio/archxai-images || true;
       echo 'Bucket archxai-images is ready!';"
 
   # --- Language Detection Service ---
