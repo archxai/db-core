@@ -6,15 +6,27 @@ The ArchXAI Data Infrastructure provides a robust, production-ready backend for 
 
 ## Architecture
 
+### Detection Model
+
+The system uses **RF-DETR** (Kansallisarkisto/rfdetr-textline-textregion-detection-2xl) for text detection, which produces a hierarchical Region→Line structure:
+
+| Class ID | Category | Description |
+|----------|----------|-------------|
+| 1 | `text_region` | Parent container polygon enclosing text lines |
+| 2 | `upright` | Individual text line (normal orientation) |
+| 3 | `upside_down` | Text line rotated 180° |
+| 4 | `rotated_cw` | Text line rotated 90° clockwise |
+| 5 | `rotated_ccw` | Text line rotated 90° counter-clockwise |
 
 ### Data Flow
 
 1. **Image Ingestion**: Image uploaded to HTR API
-2. **Hash Generation**: SHA256 computed for content-addressable storage
-3. **MinIO Upload**: Image stored with hash as key (deduplication automatic)
-4. **HTR Processing**: AI inference produces text and bounding boxes
-5. **Language Detection**: FastText service analyzes text for language probabilities
-6. **Persistence**: All results stored in PostgreSQL with proper relationships
+2. **Preprocessing**: Optional image enhancement via image-enhance service
+3. **Hash Generation**: SHA256 computed for content-addressable storage
+4. **MinIO Upload**: Image stored with hash as key (deduplication automatic)
+5. **HTR Processing**: RF-DETR detection + TrOCR recognition produces text and polygons
+6. **Language Detection**: FastText service analyzes text for language probabilities
+7. **Persistence**: All results stored in PostgreSQL with proper relationships
 
 ## Database Schema
 
@@ -27,9 +39,11 @@ Documents
     │       │
     │       └── Texts (1:N)
     │               │
-    │               ├── Text_Segments (1:N)
+    │               ├── Text_Segments (1:N)  ← text_region containers
     │               │       │
     │               │       └── Text_Lines (N:1 via line_segment_id)
+    │               │               ├── polygon_coords (exact line boundary)
+    │               │               └── orientation (upright/rotated)
     │               │
     │               ├── Text_Language_Detections (1:N)
     │               │
@@ -48,7 +62,7 @@ Documents
 
 #### 1. Documents
 
-Top-level logical grouping for OCR documents.
+Top-level logical grouping for HTR documents.
 
 ```sql
 CREATE TABLE "Documents" (
@@ -57,10 +71,7 @@ CREATE TABLE "Documents" (
     "created_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "deleted_at" TIMESTAMP WITH TIME ZONE,  -- Soft delete for audit
-    CONSTRAINT "chk_document_type" CHECK (
-        "document_type" ~ '^[A-Za-z0-9 _\-().,]+$' 
-        AND LENGTH(TRIM("document_type")) > 0
-    )
+    CONSTRAINT "chk_document_type" CHECK (LENGTH(TRIM("document_type")) > 0)
 );
 ```
 
@@ -91,7 +102,7 @@ CREATE TABLE "Pictures" (
     "document_id" INTEGER NOT NULL REFERENCES "Documents" ON DELETE CASCADE,
     "sha256_hash" CHAR(64) NOT NULL,  -- Content-addressable ID
     "file_path" TEXT NOT NULL,         -- MinIO storage key
-    "boxed_image_path" TEXT,           -- Visualization with bounding boxes
+    "boxed_image_path" TEXT,           -- Visualization with polygon overlays
     "archive_origin" VARCHAR(50),
     "collection_type" VARCHAR(100),
     "file_size_bytes" BIGINT,
@@ -118,7 +129,7 @@ CREATE TABLE "Texts" (
     "confidence_score" REAL CHECK ("confidence_score" >= 0 AND "confidence_score" <= 1),
     "user_chosen_language" VARCHAR(10),      -- Language selected by user
     "detected_language_code" VARCHAR(10),    -- Language detected by FastText
-    "model_version" VARCHAR(100),
+    "model_version" VARCHAR(200),
     "model_details" JSONB,
     "inference_mode" inference_mode DEFAULT 'Balanced',
     "text_origin" text_origin DEFAULT 'OCR',
@@ -137,13 +148,14 @@ CREATE TABLE "Texts" (
 
 #### 5. Text_Segments
 
-Bounding boxes for text regions (paragraphs or individual lines).
+Text regions detected by RF-DETR (class_id=1). Each row is one container polygon that encloses one or more individual text lines.
 
 ```sql
 CREATE TABLE "Text_Segments" (
     "segment_id" SERIAL PRIMARY KEY,
     "text_id" INTEGER NOT NULL REFERENCES "Texts" ON DELETE CASCADE,
     "segment_number" INTEGER NOT NULL,
+    "category" VARCHAR(50) DEFAULT 'text_region',  -- RF-DETR class: text_region
     "confidence_score" REAL,
     "bbox_xmin" REAL,
     "bbox_ymin" REAL,
@@ -154,6 +166,8 @@ CREATE TABLE "Text_Segments" (
         THEN ("bbox_xmax" - "bbox_xmin") * ("bbox_ymax" - "bbox_ymin") 
         ELSE NULL END
     ) STORED,
+    "polygon_coords" JSONB,  -- [[x1,y1],[x2,y2],[x3,y3],...] full region boundary
+    "line_count" INTEGER DEFAULT 0,  -- Denormalized count of child lines
     "created_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -161,14 +175,14 @@ CREATE TABLE "Text_Segments" (
 
 #### 6. Text_Lines
 
-Individual OCR text lines with their own bounding boxes.
+Individual text lines detected by RF-DETR (class_id 2-5). Each row is one line of text with its own polygon boundary.
 
 ```sql
 CREATE TABLE "Text_Lines" (
     "line_id" SERIAL PRIMARY KEY,
     "text_id" INTEGER NOT NULL REFERENCES "Texts" ON DELETE CASCADE,
-    "segment_id" INTEGER REFERENCES "Text_Segments" ON DELETE SET NULL,     -- Paragraph segment
-    "line_segment_id" INTEGER REFERENCES "Text_Segments" ON DELETE SET NULL, -- Line's own segment
+    "segment_id" INTEGER,  -- Parent region ID from RF-DETR (NULL when inserting)
+    "line_segment_id" INTEGER REFERENCES "Text_Segments" ON DELETE SET NULL,  -- Parent text region
     "line_number" INTEGER NOT NULL,
     "line_text" TEXT NOT NULL,
     "confidence_score" REAL,
@@ -176,28 +190,13 @@ CREATE TABLE "Text_Lines" (
     "bbox_ymin" REAL,
     "bbox_xmax" REAL,
     "bbox_ymax" REAL,
+    "polygon_coords" JSONB,  -- [[x1,y1],[x2,y2],[x3,y3],...] exact line boundary
+    "orientation" text_line_orientation DEFAULT 'upright',  -- upright|upside_down|rotated_cw|rotated_ccw
     "is_corrected" BOOLEAN DEFAULT false,
     "corrected_at" TIMESTAMP WITH TIME ZONE,
     "corrected_by" VARCHAR(100),
     "created_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-#### 7. Text_Language_Detections
-
-Per-OCR language probability detections.
-
-```sql
-CREATE TABLE "Text_Language_Detections" (
-    "detection_id" SERIAL PRIMARY KEY,
-    "text_id" INTEGER NOT NULL REFERENCES "Texts" ON DELETE CASCADE,
-    "lang_code" VARCHAR(10) NOT NULL REFERENCES "Languages",
-    "confidence" REAL NOT NULL CHECK ("confidence" >= 0 AND "confidence" <= 1),
-    "rank" INTEGER NOT NULL CHECK ("rank" >= 0),
-    "detection_method" VARCHAR(50) DEFAULT 'fasttext',
-    "detected_at" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "uq_text_lang_rank" UNIQUE ("text_id", "rank")
 );
 ```
 
@@ -208,6 +207,41 @@ CREATE TYPE processing_status AS ENUM ('Pending', 'Processing', 'Completed', 'Fa
 CREATE TYPE text_origin AS ENUM ('OCR', 'HTR', 'Manual', 'Correction');
 CREATE TYPE inference_mode AS ENUM ('Fast', 'Balanced', 'Accurate');
 CREATE TYPE pii_confirmation AS ENUM ('Pending', 'Confirmed', 'Rejected');
+CREATE TYPE text_line_orientation AS ENUM ('upright', 'upside_down', 'rotated_cw', 'rotated_ccw');
+```
+
+## Polygon Storage
+
+Both `Text_Segments` and `Text_Lines` store exact polygon boundaries as JSONB arrays:
+
+```json
+[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]
+```
+
+### Polygon Types
+
+| Table | Polygon Description | Purpose |
+|-------|---------------------|---------|
+| `Text_Segments.polygon_coords` | Full region boundary | Container polygon enclosing multiple lines |
+| `Text_Lines.polygon_coords` | Exact line boundary | Precise text line boundary for visualization |
+
+### Example Usage
+
+```sql
+-- Get all lines with their region polygons
+SELECT 
+    l."line_text",
+    l."orientation",
+    l."polygon_coords" AS line_polygon,
+    s."polygon_coords" AS region_polygon
+FROM "Text_Lines" l
+LEFT JOIN "Text_Segments" s ON l."line_segment_id" = s."segment_id"
+WHERE l."text_id" = 123;
+
+-- Count lines by orientation
+SELECT "orientation", COUNT(*) 
+FROM "Text_Lines" 
+GROUP BY "orientation";
 ```
 
 ## Triggers
@@ -258,19 +292,21 @@ CREATE INDEX "idx_pictures_hash" ON "Pictures" ("sha256_hash");
 CREATE INDEX "idx_pictures_document_id" ON "Pictures" ("document_id");
 CREATE INDEX "idx_texts_document_id" ON "Texts" ("document_id");
 
+-- Segment and line relationships
+CREATE INDEX "idx_segments_text_id" ON "Text_Segments" ("text_id");
+CREATE INDEX "idx_segments_polygon" ON "Text_Segments" ("text_id") 
+    WHERE "polygon_coords" IS NOT NULL;
+
+CREATE INDEX "idx_lines_text_id" ON "Text_Lines" ("text_id");
+CREATE INDEX "idx_lines_segment_id" ON "Text_Lines" ("line_segment_id") 
+    WHERE "line_segment_id" IS NOT NULL;
+CREATE INDEX "idx_lines_polygon" ON "Text_Lines" ("text_id") 
+    WHERE "polygon_coords" IS NOT NULL;
+CREATE INDEX "idx_lines_orientation" ON "Text_Lines" ("text_id", "orientation");
+
 -- Language queries
-CREATE INDEX "idx_texts_language" ON "Texts" ("user_chosen_language", "detected_language_code")
-    WHERE "user_chosen_language" IS NOT NULL OR "detected_language_code" IS NOT NULL;
-
--- Confidence filtering
-CREATE INDEX "idx_texts_confidence" ON "Texts" ("confidence_score" DESC)
-    WHERE "confidence_score" IS NOT NULL;
-
--- Full-text search
-CREATE INDEX "idx_texts_fulltext" ON "Texts" USING gin(to_tsvector('finnish', "original_raw_text"));
-
--- Line ordering
-CREATE INDEX "idx_lines_text_order" ON "Text_Lines" ("text_id", "line_number");
+CREATE INDEX "idx_langdetect_text_id" ON "Text_Language_Detections" ("text_id");
+CREATE INDEX "idx_langdetect_lang_code" ON "Text_Language_Detections" ("lang_code");
 ```
 
 ## API Integration
@@ -284,13 +320,15 @@ POST /process
 ├── Check cache (skip if exists, unless rerun=true)
 ├── Upload to MinIO
 ├── Initialize document/picture in DB
-├── Run HTR inference
+├── Run HTR inference (RF-DETR + TrOCR)
+│   ├── Detect text regions (class_id=1) → Text_Segments
+│   ├── Detect text lines (class_id 2-5) → Text_Lines
+│   └── Store polygon_coords for both
 ├── Call langdetect service
 ├── Save results
 │   ├── Texts (transcription)
-│   ├── Text_Segments (paragraphs)
-│   ├── Text_Segments (line bboxes)
-│   ├── Text_Lines (with segment links)
+│   ├── Text_Segments (region polygons)
+│   ├── Text_Lines (line polygons + orientation)
 │   └── Text_Language_Detections
 └── Update Processing_Status
 ```
@@ -302,6 +340,19 @@ POST /process
 | Normal | Skip if already processed (cache hit) |
 | `rerun=true` | Clear previous data, reprocess |
 | `alternative=true` | Store as new document, keep existing |
+
+### Image Enhancement Integration
+
+The HTR service integrates with the image-enhance microservice for preprocessing:
+
+```bash
+# Preprocessing methods
+POST http://image-enhance-archxai/preprocess
+{
+    "image_base64": "...",
+    "method": "auto"  # auto, denoise, denoise_strong, clahe, stretch, none
+}
+```
 
 ## Environment Variables
 
@@ -318,6 +369,8 @@ POST /process
 | `MINIO_DATA_PATH` | Yes | Host path for MinIO data |
 | `TZ` | No | Timezone (default: Europe/Helsinki) |
 | `LANGDETECT_ENDPOINT` | No | Language detection URL |
+| `PREPROCESS_URL` | No | Image enhancement URL |
+| `PREPROCESSING_METHOD` | No | Default preprocessing method (default: auto) |
 
 ## Performance Tuning
 
@@ -346,7 +399,7 @@ ALTER TABLE "Text_Lines" SET (autovacuum_vacuum_scale_factor = 0.1);
 ### Index Strategy
 
 - **BRIN indexes** for time-series data (smaller footprint)
-- **Partial indexes** for NULL-filtered columns
+- **Partial indexes** for NULL-filtered columns (polygon lookups)
 - **Covering indexes** for frequently accessed column combinations
 - **GIN indexes** for full-text search
 
@@ -360,6 +413,7 @@ ALTER TABLE "Text_Lines" SET (autovacuum_vacuum_scale_factor = 0.1);
 | Unique constraint violation | sha256_hash conflict | Drop unique index, keep regular index |
 | Slow queries | Missing index | Analyze with `EXPLAIN ANALYZE` |
 | Connection timeout | Pool exhausted | Increase `max_size` in connection pool |
+| Preprocessing 400 error | Invalid method | Check PREPROCESSING_METHODS includes method |
 
 ### Diagnostic Queries
 
@@ -375,6 +429,15 @@ SELECT * FROM pg_stat_activity WHERE datname = 'archxai_db';
 
 -- Check processing status distribution
 SELECT status, COUNT(*) FROM "Processing_Status" GROUP BY status;
+
+-- Check line orientation distribution
+SELECT orientation, COUNT(*) FROM "Text_Lines" GROUP BY orientation;
+
+-- Check polygon coverage
+SELECT 
+    COUNT(*) AS total_lines,
+    COUNT("polygon_coords") AS lines_with_polygon
+FROM "Text_Lines";
 ```
 
 ## Security
@@ -401,5 +464,6 @@ docker run --rm -v db-core_minio_data:/data -v $(pwd):/backup alpine tar czf /ba
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 2026-08-11 | Current | Added line_segment_id, optimized indexes |
+| 2026-08-20 | Current | Region→Line architecture, polygon_coords, text_line_orientation, line_count |
+| 2026-08-11 | Previous | Added line_segment_id, optimized indexes |
 | 2026-07-10 | Initial | Full schema with all tables and triggers |
