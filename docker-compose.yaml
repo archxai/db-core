@@ -79,7 +79,8 @@ services:
       /bin/sh -c "
       mc alias set myminio http://minio-archxai:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
       mc mb myminio/archxai-images || true;
-      mc anonymous set public myminio/archxai-images || true;
+      # Remove or comment the below line to prevent public access
+      # mc anonymous set public myminio/archxai-images || true;
       echo 'Bucket archxai-images is ready!';"
 
   # --- Language Detection Service ---
@@ -91,6 +92,23 @@ services:
     restart: unless-stopped
     ports:
       - "8101:80" # Map host port 8101 to container port 80
+    networks:
+      - archxai-internal
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+ # --- Image Enhancement Service ---
+  image-enhance-archxai:
+    build:
+      context: ./image-enhance
+      dockerfile: Dockerfile
+    container_name: image_enhance_api
+    restart: unless-stopped
+    ports:
+      - "8102:80"
     networks:
       - archxai-internal
     healthcheck:
