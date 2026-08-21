@@ -355,3 +355,47 @@ COMMENT ON COLUMN "Text_Lines"."line_segment_id" IS
 
 COMMENT ON COLUMN "Text_Lines"."segment_id" IS
     'Parent region ID from RF-DETR detection. NULL when inserting, matches line_segment_id.';
+
+-- =============================================================================
+-- 5. INITIAL DATA: Populate Languages Table
+-- =============================================================================
+
+INSERT INTO "Languages" ("lang_code", "lang_name", "lang_family", "script_type", "is_active")
+VALUES
+    -- Germanic
+    ('en', 'English',      'Germanic', 'latin',    true),
+    ('de', 'German',       'Germanic', 'latin',    true),
+    ('nl', 'Dutch',        'Germanic', 'latin',    true),
+    ('sv', 'Swedish',      'Germanic', 'latin',    true),
+    ('da', 'Danish',       'Germanic', 'latin',    true),
+    ('no', 'Norwegian',    'Germanic', 'latin',    true),
+    ('is', 'Icelandic',    'Germanic', 'latin',    true),
+    
+    -- Uralic
+    ('fi', 'Finnish',      'Uralic',   'latin',    true),
+    ('et', 'Estonian',     'Uralic',   'latin',    true),
+    ('hu', 'Hungarian',    'Uralic',   'latin',    true),
+    
+    -- Baltic
+    ('lv', 'Latvian',      'Baltic',   'latin',    true),
+    ('lt', 'Lithuanian',   'Baltic',   'latin',    true),
+    
+    -- Slavic
+    ('ru', 'Russian',      'Slavic',   'cyrillic', true),
+    ('pl', 'Polish',       'Slavic',   'latin',    true),
+    ('cs', 'Czech',        'Slavic',   'latin',    true),
+    ('sk', 'Slovak',       'Slavic',   'latin',    true),
+    ('uk', 'Ukrainian',    'Slavic',   'cyrillic', true),
+    
+    -- Romance
+    ('fr', 'French',       'Romance',  'latin',    true),
+    ('es', 'Spanish',      'Romance',  'latin',    true),
+    ('it', 'Italian',      'Romance',  'latin',    true),
+    ('pt', 'Portuguese',   'Romance',  'latin',    true),
+    ('ro', 'Romanian',     'Romance',  'latin',    true),
+    ('la', 'Latin',        'Romance',  'latin',    true)
+ON CONFLICT ("lang_code") DO UPDATE SET
+    "lang_name"   = EXCLUDED."lang_name",
+    "lang_family" = EXCLUDED."lang_family",
+    "script_type" = EXCLUDED."script_type";
+
