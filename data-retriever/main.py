@@ -1,32 +1,8 @@
-from fastapi import FastAPI, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
-
-from database import get_db
-from models import Document, Text, MetadataGeneral, DocumentKeyword
-from schemas import DocumentsResponse, DocumentSchema
+from fastapi import FastAPI
+from routers.documents import router as documents_router
+from routers.exports import router as exports_router
 
 app = FastAPI(title="ArchXAI API", version="0.1.0")
 
-
-@app.get("/documents", response_model=DocumentsResponse)
-async def get_all_documents(db: AsyncSession = Depends(get_db)):
-    """Fetch all documents with their texts, lines, metadata, and keywords."""
-    query = (
-        select(Document)
-        .options(
-            selectinload(Document.texts).selectinload(Text.lines),
-            selectinload(Document.doc_metadata),
-            selectinload(Document.keywords).selectinload(DocumentKeyword.keyword)
-        )
-        .where(Document.deleted_at.is_(None))
-        .order_by(Document.document_id.desc())
-    )
-    result = await db.execute(query)
-    documents = result.scalars().unique().all()
-    
-    return DocumentsResponse(
-        documents=[DocumentSchema.model_validate(d) for d in documents],
-        total=len(documents)
-    )
+app.include_router(documents_router)
+app.include_router(exports_router)
