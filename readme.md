@@ -6,7 +6,8 @@ Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 
 - **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status
 - **MinIO Object Storage**: Stores original and processed images with content-addressable storage (SHA256)
-- **Language Detection Integration**: Calls the langdetect service for automatic language identification
+- **Language Detection Service**: Automatic language identification for transcribed text
+- **Image Enhancement Service**: Intelligent image preprocessing for optimal HTR results
 
 ## Quick Start
 
@@ -27,6 +28,68 @@ docker compose ps
 |---------|-----|-------------|
 | Database (Adminer) | http://localhost:8080 | DB_USER/DB_PASSWORD from .env |
 | MinIO Console | http://localhost:9001 | MINIO_ROOT_USER/MINIO_ROOT_PASSWORD |
+| Language Detection API | http://localhost:8101 | - |
+| Image Enhancement API | http://localhost:8102 | - |
+
+## Microservices
+
+### Language Detection Service (port 8101)
+
+Automatic language identification for transcribed text.
+
+```bash
+# Health check
+curl http://localhost:8101/health
+
+# Detect language
+curl -X POST http://localhost:8101/detectlanguage \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Tämä on suomea"}'
+```
+
+### Image Enhancement Service (port 8102)
+
+Intelligent image preprocessing for historical manuscripts.
+
+**Preprocessing Methods:**
+| Method | Description |
+|--------|-------------|
+| `auto` | Auto-detect best method based on image quality (recommended) |
+| `denoise` | Light non-local means denoising |
+| `denoise_strong` | Stronger denoising for very noisy documents |
+| `clahe` | Light CLAHE for contrast enhancement |
+| `stretch` | Mild histogram normalization |
+| `none` | No preprocessing |
+
+```bash
+# Health check
+curl http://localhost:8102/health
+
+# Preprocess image (auto-detect method)
+curl -X POST http://localhost:8102/preprocess \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "...", "method": "auto"}'
+
+# Analyze image quality
+curl -X POST http://localhost:8102/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "..."}'
+
+# Enhance image (post-inference)
+curl -X POST http://localhost:8102/enhance \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "...", "method": "contrast"}'
+```
+
+**Enhancement Methods (post-inference):**
+| Method | Description |
+|--------|-------------|
+| `default` | No enhancement |
+| `contrast` | CLAHE contrast enhancement |
+| `binary` | Adaptive threshold binarization |
+| `sharpen` | Sharpening filter |
+| `denoise` | Denoising |
+| `upscale` | 2x upscaling |
 
 ## Stop & Clean
 
@@ -59,15 +122,63 @@ TZ=Europe/Helsinki
 
 ## Database Schema
 
-- **Documents** → Top-level grouping
-- **Pictures** → Image metadata (SHA256 hash, storage key)
-- **Texts** → HTR transcription results
-- **Text_Segments** → Bounding boxes (paragraphs and lines)
-- **Text_Lines** → Individual text lines with coordinates
-- **Text_Language_Detections** → Detected languages with confidence
-- **Processing_Status** → Pipeline status tracking
+The schema follows a **Region→Line Architecture** based on RF-DETR detection:
+
+```
+Documents
+    └── Pictures (SHA256 hash, storage key)
+            └── Texts (HTR transcription results)
+                    ├── Text_Segments (text regions, class_id=1)
+                    │       └── polygon_coords (JSONB): Full region boundary
+                    │       └── line_count: Denormalized child line count
+                    │
+                    ├── Text_Lines (individual lines, class_id 2-5)
+                    │       ├── polygon_coords (JSONB): Exact line boundary
+                    │       ├── orientation: upright | upside_down | rotated_cw | rotated_ccw
+                    │       └── line_segment_id → parent Text_Segments
+                    │
+                    ├── Text_Language_Detections (detected languages)
+                    └── Processing_Status (pipeline tracking)
+```
+
+### Table Descriptions
+
+| Table | Description |
+|-------|-------------|
+| **Documents** | Top-level grouping for related images |
+| **Pictures** | Image metadata with SHA256 content-addressable storage |
+| **Texts** | HTR/OCR transcription results with confidence scores |
+| **Text_Segments** | Text regions detected by RF-DETR (class_id=1). Contains parent polygon boundaries |
+| **Text_Lines** | Individual text lines with exact polygon boundaries and orientation |
+| **Text_Language_Detections** | Detected languages with confidence rankings |
+| **Processing_Status** | Pipeline status tracking (Pending → Processing → Completed/Failed) |
+
+### Polygon Storage
+
+Both `Text_Segments` and `Text_Lines` store exact polygon boundaries as JSONB:
+
+```json
+[[x1, y1], [x2, y2], [x3, y3], [x4, y4], ...]
+```
+
+This enables:
+- Accurate line boundary reproduction
+- Proper visualization with polygon overlays
+- Support for rotated and non-rectangular text detection
+
+### Line Orientation
+
+RF-DETR detects text lines with four orientation classes:
+
+| Orientation | RF-DETR class_id | Description |
+|-------------|------------------|-------------|
+| `upright` | 2 | Normal horizontal text |
+| `upside_down` | 3 | Text rotated 180° |
+| `rotated_cw` | 4 | Text rotated 90° clockwise |
+| `rotated_ccw` | 5 | Text rotated 90° counter-clockwise |
 
 ![](docs/images/schema-visualization.png)
+
 
 
 ## Troubleshooting
@@ -76,9 +187,15 @@ TZ=Europe/Helsinki
 # Check logs
 docker compose logs postgres-archxai
 docker compose logs minio-archxai
+docker compose logs langdetect-archxai
+docker compose logs image-enhance-archxai
 
 # Verify database connection
 docker exec -it archxai_db psql -U archxai_user -d archxai_db -c "\dt"
+
+# Test microservice health
+curl http://localhost:8101/health
+curl http://localhost:8102/health
 ```
 
 # Technical details
