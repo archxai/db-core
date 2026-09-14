@@ -57,6 +57,24 @@ class DocumentKeywordSchema(BaseModel):
         from_attributes = True
 
 
+class PictureSchema(BaseModel):
+    picture_id: int
+    document_id: int
+    sha256_hash: str
+    file_path: str
+    boxed_image_path: Optional[str] = None
+    archive_origin: Optional[str] = None
+    collection_type: Optional[str] = None
+    file_size_bytes: Optional[int] = None
+    image_width: Optional[int] = None
+    image_height: Optional[int] = None
+    mime_type: Optional[str] = None
+    processed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
 class DocumentSchema(BaseModel):
     document_id: int
     document_type: str

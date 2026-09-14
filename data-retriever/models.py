@@ -16,6 +16,7 @@ class Document(Base):
     texts = relationship("Text", back_populates="document")
     doc_metadata = relationship("MetadataGeneral", back_populates="document")
     keywords = relationship("DocumentKeyword", back_populates="document")
+    pictures = relationship("Picture", back_populates="document")
 
 
 class Text(Base):
@@ -79,3 +80,23 @@ class DocumentKeyword(Base):
 
     document = relationship("Document", back_populates="keywords")
     keyword = relationship("Keyword", back_populates="documents")
+
+
+class Picture(Base):
+    __tablename__ = "Pictures"
+
+    picture_id = Column(Integer, primary_key=True)
+    document_id = Column(Integer, ForeignKey("Documents.document_id", ondelete="CASCADE"), nullable=False)
+    sha256_hash = Column(String(64), nullable=False)
+    file_path = Column(SQLText, nullable=False)
+    boxed_image_path = Column(SQLText)
+    archive_origin = Column(String(50))
+    collection_type = Column(String(100))
+    file_size_bytes = Column(Integer)
+    image_width = Column(Integer)
+    image_height = Column(Integer)
+    mime_type = Column(String(50))
+    processed_at = Column(DateTime(timezone=True))
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    document = relationship("Document", back_populates="pictures")
