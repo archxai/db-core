@@ -39,9 +39,9 @@ services:
     depends_on:
       - postgres-archxai
 
-  # --- MinIO Object Storage ---
+  # --- MinIO Object Storage (Standard Open Source Version) ---
   minio-archxai:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest # Palattu standardiin versioon (Ei vaadi lisenssiä)
     container_name: archxai_minio
     restart: unless-stopped
     networks:
@@ -65,7 +65,7 @@ services:
 
   # --- MinIO Bucket Provisioning ---
   minio-setup:
-    image: minio/mc:latest
+    image: quay.io/minio/mc:latest # Palattu standardiin MC-versioon
     container_name: archxai_minio_setup
     networks:
       - archxai-internal
@@ -86,12 +86,12 @@ services:
   # --- Language Detection Service ---
   langdetect-archxai:
     build:
-      context: ./langdetect # Path to the local folder containing Dockerfile and models
+      context: ./langdetect 
       dockerfile: Dockerfile
     container_name: langdetect_api
     restart: unless-stopped
     ports:
-      - "8101:80" # Map host port 8101 to container port 80
+      - "8101:80"
     networks:
       - archxai-internal
     healthcheck:
@@ -100,7 +100,7 @@ services:
       timeout: 5s
       retries: 3
 
- # --- Image Enhancement Service ---
+  # --- Image Enhancement Service ---
   image-enhance-archxai:
     build:
       context: ./image-enhance
