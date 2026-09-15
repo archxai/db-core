@@ -39,83 +39,44 @@ services:
     depends_on:
       - postgres-archxai
 
-  # --- MinIO Object Storage (Standard Open Source Version) ---
+  # --- SeaweedFS (Community Image for easy distribution) ---
   minio-archxai:
-    image: quay.io/minio/minio:latest # Palattu standardiin versioon (Ei vaadi lisenssiä)
-    container_name: archxai_minio
+    image: chrislusf/seaweedfs:latest
+    container_name: archxai_storage
     restart: unless-stopped
     networks:
       - archxai-internal
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "9000:9000" # S3 API
+      - "9001:8888" # UI: Host 9001 -> Container 8888 #Just for development testing - Remove in production
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
       TZ: ${TZ}
     volumes:
       - ${MINIO_DATA_PATH}:/data
-    command: server /data --console-address ":9001"
+    # -s3 gatewayn, -s3.port 
+    command: server -s3 -s3.port=9000
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # --- MinIO Bucket Provisioning ---
+  # --- Storage Bucket Provisioning (Using AWS CLI for S3 compatibility) ---
   minio-setup:
-    image: quay.io/minio/mc:latest # Palattu standardiin MC-versioon
-    container_name: archxai_minio_setup
+    image: amazon/aws-cli:latest
+    container_name: archxai_storage_setup
     networks:
       - archxai-internal
     depends_on:
       minio-archxai:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     entrypoint: >
       /bin/sh -c "
-      mc alias set myminio http://minio-archxai:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
-      mc mb myminio/archxai-images || true;
-      # Remove or comment the below line to prevent public access
-      # mc anonymous set public myminio/archxai-images || true;
-      echo 'Bucket archxai-images is ready!';"
-
-  # --- Language Detection Service ---
-  langdetect-archxai:
-    build:
-      context: ./langdetect 
-      dockerfile: Dockerfile
-    container_name: langdetect_api
-    restart: unless-stopped
-    ports:
-      - "8101:80"
-    networks:
-      - archxai-internal
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-
-  # --- Image Enhancement Service ---
-  image-enhance-archxai:
-    build:
-      context: ./image-enhance
-      dockerfile: Dockerfile
-    container_name: image_enhance_api
-    restart: unless-stopped
-    ports:
-      - "8102:80"
-    networks:
-      - archxai-internal
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
+      echo 'Bucket archxai-images is ready in SeaweedFS!';"
 
 # --- NETWORK DEFINITION ---
 networks:
