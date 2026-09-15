@@ -4,10 +4,10 @@ Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 
 ## What It Does
 
-- **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status
-- **MinIO Object Storage**: Stores original and processed images with content-addressable storage (SHA256)
-- **Language Detection Service**: Automatic language identification for transcribed text
-- **Image Enhancement Service**: Intelligent image preprocessing for optimal HTR results
+- **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status.
+- **SeaweedFS (S3 Compatible)**: High-performance object storage for original and processed images using content-addressable storage (SHA256).
+- **Language Detection Service**: Automatic language identification for transcribed text.
+- **Image Enhancement Service**: Intelligent image preprocessing for optimal HTR results.
 
 ## Quick Start
 
@@ -24,12 +24,14 @@ docker compose ps
 
 ## Access Services
 
-| Service | URL | Credentials |
-|---------|-----|-------------|
+| Service | URL | Credentials / Notes |
+|---------|-----|----------------------|
 | Database (Adminer) | http://localhost:8080 | DB_USER/DB_PASSWORD from .env |
-| MinIO Console | http://localhost:9001 | MINIO_ROOT_USER/MINIO_ROOT_PASSWORD |
+| Storage (S3 API) | http://localhost:9000 | Use S3 client (e.g. Cyberduck) with .env credentials |
 | Language Detection API | http://localhost:8101 | - |
 | Image Enhancement API | http://localhost:8102 | - |
+
+> **Note on Storage UI**: For security and ease of distribution, the built-in SeaweedFS UI is disabled by default in production. To browse files, use any standard S3-compatible client (Cyberduck, WinSCP, or AWS CLI) pointing to `http://localhost:9000`.
 
 ## Microservices
 
@@ -98,14 +100,14 @@ curl -X POST http://localhost:8102/enhance \
 docker compose down
 
 # Remove all data (careful!)
-# Only use this if all database data & minio data needs to be wiped. E.g. in case of database schema change
+# Only use this if all database data & storage data needs to be wiped.
 docker compose down -v
 rm -rf ./dbdata/postgres_archxai ./minio_data
 ```
 
 ## Environment Variables
 
-Check and configure `.env`:
+Check and configure `.env`. Note that while variable names retain the `MINIO_` prefix for compatibility with Python code, the backend is now SeaweedFS.
 
 ```env
 DB_USER=archxai_user
@@ -178,8 +180,6 @@ RF-DETR detects text lines with four orientation classes:
 | `rotated_ccw` | 5 | Text rotated 90° counter-clockwise |
 
 ![](docs/images/schema-visualization.png)
-
-
 
 ## Troubleshooting
 
