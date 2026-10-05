@@ -1,4 +1,8 @@
 services:
+  # =============================================================================
+  # DATABASE & STORAGE (Core Infrastructure)
+  # =============================================================================
+
   # --- PostgreSQL Database ---
   postgres-archxai:
     image: postgres:18-alpine
@@ -37,9 +41,10 @@ services:
       - ADMINER_DEFAULT_SERVER=postgres-archxai
       - ADMINER_DEFAULT_PORT=5432
     depends_on:
-      - postgres-archxai
+      postgres-archxai:
+        condition: service_healthy
 
-  # --- SeaweedFS (Community Image for easy distribution) ---
+  # --- SeaweedFS (S3-Compatible Storage) ---
   minio-archxai:
     image: chrislusf/seaweedfs:latest
     container_name: archxai_storage
@@ -47,13 +52,12 @@ services:
     networks:
       - archxai-internal
     ports:
-      - "9000:9000" # S3 API
-      - "9001:8888" # UI: Host 9001 -> Container 8888 #Just for development testing - Remove in production
+      - "9000:9000"  # S3 API
+      - "9001:8888"  # UI (development only)
     environment:
       TZ: ${TZ}
     volumes:
       - ${MINIO_DATA_PATH}:/data
-    # -s3 gatewayn, -s3.port 
     command: server -s3 -s3.port=9000
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000"]
@@ -61,7 +65,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # --- Storage Bucket Provisioning (Using AWS CLI for S3 compatibility) ---
+  # --- Storage Bucket Provisioning ---
   minio-setup:
     image: amazon/aws-cli:latest
     container_name: archxai_storage_setup
@@ -76,9 +80,63 @@ services:
     entrypoint: >
       /bin/sh -c "
       aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
-      echo 'Bucket archxai-images is ready in SeaweedFS!';"
+      echo 'Bucket archxai-images is ready!';"
 
-# --- NETWORK DEFINITION ---
+  # =============================================================================
+  # MICROSERVICES (AI Processing)
+  # =============================================================================
+
+  # --- Language Detection Service ---
+  langdetect-archxai:
+    build: ./langdetect
+    container_name: langdetect_archxai
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8101:80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # --- Image Enhancement Service ---
+  image-enhance-archxai:
+    build: ./image-enhance
+    container_name: image_enhance_archxai
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8102:80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # --- Metadata Extraction Service ---
+  metadata-archxai:
+    build: ./metadata
+    container_name: metadata_archxai
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8103:80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# =============================================================================
+# NETWORK DEFINITION
+# =============================================================================
 networks:
   archxai-internal:
     driver: bridge
