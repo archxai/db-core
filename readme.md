@@ -8,6 +8,7 @@ Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 - **SeaweedFS (S3 Compatible)**: High-performance object storage for original and processed images using content-addressable storage (SHA256).
 - **Language Detection Service**: Automatic language identification for transcribed text.
 - **Image Enhancement Service**: Intelligent image preprocessing for optimal HTR results.
+- **Metadata Extraction Service**: Extracts image metadata including EXIF data, file properties, and color information.
 
 ## Quick Start
 
@@ -30,6 +31,7 @@ docker compose ps
 | Storage (S3 API) | http://localhost:9000 | Use S3 client (e.g. Cyberduck) with .env credentials |
 | Language Detection API | http://localhost:8101 | - |
 | Image Enhancement API | http://localhost:8102 | - |
+| Metadata Extraction API | http://localhost:8103 | - |
 
 > **Note on Storage UI**: For security and ease of distribution, the built-in SeaweedFS UI is disabled by default in production. To browse files, use any standard S3-compatible client (Cyberduck, WinSCP, or AWS CLI) pointing to `http://localhost:9000`.
 
@@ -45,8 +47,8 @@ curl http://localhost:8101/health
 
 # Detect language
 curl -X POST http://localhost:8101/detectlanguage \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Tämä on suomea"}'
+-H "Content-Type: application/json" \
+-d '{"text": "Tämä on suomea"}'
 ```
 
 ### Image Enhancement Service (port 8102)
@@ -69,18 +71,18 @@ curl http://localhost:8102/health
 
 # Preprocess image (auto-detect method)
 curl -X POST http://localhost:8102/preprocess \
-  -H "Content-Type: application/json" \
-  -d '{"image_base64": "...", "method": "auto"}'
+-H "Content-Type: application/json" \
+-d '{"image_base64": "...", "method": "auto"}'
 
 # Analyze image quality
 curl -X POST http://localhost:8102/analyze \
-  -H "Content-Type: application/json" \
-  -d '{"image_base64": "..."}'
+-H "Content-Type: application/json" \
+-d '{"image_base64": "..."}'
 
 # Enhance image (post-inference)
 curl -X POST http://localhost:8102/enhance \
-  -H "Content-Type: application/json" \
-  -d '{"image_base64": "...", "method": "contrast"}'
+-H "Content-Type: application/json" \
+-d '{"image_base64": "...", "method": "contrast"}'
 ```
 
 **Enhancement Methods (post-inference):**
@@ -92,6 +94,21 @@ curl -X POST http://localhost:8102/enhance \
 | `sharpen` | Sharpening filter |
 | `denoise` | Denoising |
 | `upscale` | 2x upscaling |
+
+### Metadata Extraction Service (port 8103)
+
+Extracts comprehensive metadata from uploaded images.
+
+```bash
+# Health check
+curl http://localhost:8103/health
+
+# Extract metadata
+curl -X POST http://localhost:8103/extract \
+-F "file=@document.jpg"
+```
+
+**Extracted fields:** file_size_bytes, image_width, image_height, mime_type, original_filename, exif_make, exif_model, exif_datetime, color_mode, bit_depth, raw_exif_data
 
 ## Stop & Clean
 
@@ -128,19 +145,20 @@ The schema follows a **Region→Line Architecture** based on RF-DETR detection:
 
 ```
 Documents
-    └── Pictures (SHA256 hash, storage key)
-            └── Texts (HTR transcription results)
-                    ├── Text_Segments (text regions, class_id=1)
-                    │       └── polygon_coords (JSONB): Full region boundary
-                    │       └── line_count: Denormalized child line count
-                    │
-                    ├── Text_Lines (individual lines, class_id 2-5)
-                    │       ├── polygon_coords (JSONB): Exact line boundary
-                    │       ├── orientation: upright | upside_down | rotated_cw | rotated_ccw
-                    │       └── line_segment_id → parent Text_Segments
-                    │
-                    ├── Text_Language_Detections (detected languages)
-                    └── Processing_Status (pipeline tracking)
+└── Pictures (SHA256 hash, storage key)
+    └── Pictures_Metadata (image metadata, EXIF data)
+└── Texts (HTR transcription results)
+├── Text_Segments (text regions, class_id=1)
+│       └── polygon_coords (JSONB): Full region boundary
+│       └── line_count: Denormalized child line count
+│
+├── Text_Lines (individual lines, class_id 2-5)
+│       ├── polygon_coords (JSONB): Exact line boundary
+│       ├── orientation: upright | upside_down | rotated_cw | rotated_ccw
+│       └── line_segment_id → parent Text_Segments
+│
+├── Text_Language_Detections (detected languages)
+└── Processing_Status (pipeline tracking)
 ```
 
 ### Table Descriptions
@@ -149,6 +167,7 @@ Documents
 |-------|-------------|
 | **Documents** | Top-level grouping for related images |
 | **Pictures** | Image metadata with SHA256 content-addressable storage |
+| **Pictures_Metadata** | Comprehensive image metadata (EXIF, file properties, color info) |
 | **Texts** | HTR/OCR transcription results with confidence scores |
 | **Text_Segments** | Text regions detected by RF-DETR (class_id=1). Contains parent polygon boundaries |
 | **Text_Lines** | Individual text lines with exact polygon boundaries and orientation |
@@ -189,6 +208,7 @@ docker compose logs postgres-archxai
 docker compose logs minio-archxai
 docker compose logs langdetect-archxai
 docker compose logs image-enhance-archxai
+docker compose logs metadata-archxai
 
 # Verify database connection
 docker exec -it archxai_db psql -U archxai_user -d archxai_db -c "\dt"
@@ -196,6 +216,7 @@ docker exec -it archxai_db psql -U archxai_user -d archxai_db -c "\dt"
 # Test microservice health
 curl http://localhost:8101/health
 curl http://localhost:8102/health
+curl http://localhost:8103/health
 ```
 
 # Technical details

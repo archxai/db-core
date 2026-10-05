@@ -1,6 +1,6 @@
 -- =============================================================================
 -- ArchXAI Database Schema (Region→Line Architecture)
--- Version: 2026-08-20
+-- Version: 2026-10-05
 -- Model:   Kansallisarkisto/rfdetr-textline-textregion-detection-2xl
 -- =============================================================================
 
@@ -58,24 +58,86 @@ CREATE TABLE IF NOT EXISTS "Documents" (
     CONSTRAINT "chk_document_type" CHECK (LENGTH(TRIM("document_type")) > 0)
 ) WITH (fillfactor = 80);
 
--- Level 3: Depends on Documents
+-- Level 2b: Pictures_Metadata (NEW - Image metadata extracted from files)
+-- Depends only on itself, referenced by Pictures
+CREATE TABLE IF NOT EXISTS "Pictures_Metadata" (
+    "metadata_id"           SERIAL PRIMARY KEY,
+    
+    -- File properties (moved from Pictures)
+    "file_size_bytes"       BIGINT,
+    "image_width"           INTEGER,
+    "image_height"          INTEGER,
+    "mime_type"             VARCHAR(50),
+    
+    -- Original file information
+    "original_filename"     VARCHAR(500),
+    "original_extension"    VARCHAR(20),
+    
+    -- EXIF metadata (when available)
+    "exif_make"             VARCHAR(100),      -- Camera manufacturer
+    "exif_model"            VARCHAR(100),      -- Camera model
+    "exif_datetime"         TIMESTAMP WITH TIME ZONE,  -- Date/time taken
+    "exif_software"         VARCHAR(100),      -- Software used
+    "exif_orientation"      INTEGER,           -- EXIF orientation tag (1-8)
+    "exif_x_resolution"     INTEGER,           -- X resolution (DPI)
+    "exif_y_resolution"     INTEGER,           -- Y resolution (DPI)
+    "exif_resolution_unit"  VARCHAR(20),       -- inch/cm
+    
+    -- Color and bit depth
+    "color_mode"            VARCHAR(20),       -- RGB, CMYK, Grayscale, etc.
+    "bit_depth"             INTEGER,           -- bits per channel
+    "has_alpha"             BOOLEAN            DEFAULT false,
+    
+    -- Compression info
+    "compression_type"      VARCHAR(50),       -- JPEG, PNG, TIFF, etc.
+    "compression_quality"   INTEGER,           -- 1-100 for JPEG
+    
+    -- Image processing history
+    "preprocessing_method"  VARCHAR(50),       -- denoise, clahe, etc.
+    "preprocessed_at"       TIMESTAMP WITH TIME ZONE,
+    "preprocessing_version" VARCHAR(50),
+    "preprocessed_image_path" TEXT,            -- MinIO/S3 path to preprocessed image
+    
+    -- Raw EXIF data as JSONB for extensibility
+    "raw_exif_data"         JSONB,
+    
+    -- Timestamps
+    "created_at"            TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    "updated_at"            TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Constraints
+    CONSTRAINT "chk_file_size_positive" CHECK (
+        "file_size_bytes" IS NULL OR "file_size_bytes" > 0
+    ),
+    CONSTRAINT "chk_image_dimensions" CHECK (
+        ("image_width" IS NULL OR "image_width" > 0) AND
+        ("image_height" IS NULL OR "image_height" > 0)
+    ),
+    CONSTRAINT "chk_compression_quality" CHECK (
+        "compression_quality" IS NULL OR 
+        ("compression_quality" >= 1 AND "compression_quality" <= 100)
+    )
+) WITH (fillfactor = 90);
+
+-- Level 3: Depends on Documents, Pictures_Metadata
 CREATE TABLE IF NOT EXISTS "Pictures" (
     "picture_id"        SERIAL PRIMARY KEY,
     "document_id"       INTEGER NOT NULL,
-    "sha256_hash"       CHAR(64)    NOT NULL,
-    "file_path"         TEXT        NOT NULL,
+    "metadata_id"       INTEGER,                        -- FK to Pictures_Metadata (NEW)
+    "sha256_hash"       CHAR(64)        NOT NULL,
+    "file_path"         TEXT            NOT NULL,
     "boxed_image_path"  TEXT,
     "archive_origin"    VARCHAR(50),
     "collection_type"   VARCHAR(100),
-    "file_size_bytes"   BIGINT,
-    "image_width"       INTEGER,
-    "image_height"      INTEGER,
-    "mime_type"         VARCHAR(50),
     "processed_at"      TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     "updated_at"        TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    
+    -- Foreign keys
     FOREIGN KEY("document_id") REFERENCES "Documents"("document_id") ON DELETE CASCADE,
-    CONSTRAINT "chk_sha256_length" CHECK (LENGTH("sha256_hash") = 64),
-    CONSTRAINT "chk_file_size"     CHECK ("file_size_bytes" IS NULL OR "file_size_bytes" > 0)
+    FOREIGN KEY("metadata_id") REFERENCES "Pictures_Metadata"("metadata_id") ON DELETE SET NULL,
+    
+    -- Constraints
+    CONSTRAINT "chk_sha256_length" CHECK (LENGTH("sha256_hash") = 64)
 ) WITH (fillfactor = 90);
 
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_pictures_hash_unique" ON "Pictures" ("sha256_hash");
@@ -146,9 +208,7 @@ CREATE TABLE IF NOT EXISTS "Text_Segments" (
 CREATE TABLE IF NOT EXISTS "Text_Lines" (
     "line_id"          SERIAL PRIMARY KEY,
     "text_id"          INTEGER NOT NULL,
-    -- segment_id: parent region ID from RF-DETR detection
     "segment_id"       INTEGER,
-    -- line_segment_id: FK to parent Text_Segments
     "line_segment_id"  INTEGER,
     "line_number"      INTEGER NOT NULL,
     "line_text"        TEXT        NOT NULL,
@@ -298,6 +358,16 @@ CREATE TABLE IF NOT EXISTS "Document_Keywords" (
 
 CREATE INDEX "idx_pictures_hash"        ON "Pictures"        ("sha256_hash");
 CREATE INDEX "idx_pictures_doc_id"      ON "Pictures"        ("document_id");
+CREATE INDEX "idx_pictures_metadata_id" ON "Pictures"        ("metadata_id");
+
+CREATE INDEX "idx_metadata_original_filename" ON "Pictures_Metadata" ("original_filename")
+                                               WHERE "original_filename" IS NOT NULL;
+CREATE INDEX "idx_metadata_mime_type"         ON "Pictures_Metadata" ("mime_type");
+CREATE INDEX "idx_metadata_exif_datetime"     ON "Pictures_Metadata" ("exif_datetime")
+                                               WHERE "exif_datetime" IS NOT NULL;
+CREATE INDEX "idx_metadata_preprocessed_path" ON "Pictures_Metadata" ("preprocessed_image_path")
+                                               WHERE "preprocessed_image_path" IS NOT NULL;
+
 CREATE INDEX "idx_texts_document_id"    ON "Texts"           ("document_id");
 
 CREATE INDEX "idx_segments_text_id"     ON "Text_Segments"   ("text_id");
@@ -322,6 +392,26 @@ CREATE INDEX "idx_genmeta_document_id" ON "Metadata_General"    ("document_id");
 -- =============================================================================
 -- 4. COMMENTS
 -- =============================================================================
+
+COMMENT ON TABLE "Pictures_Metadata" IS
+    'Stores comprehensive metadata extracted from image files including EXIF data, '
+    'file properties, and preprocessing information. One-to-one relationship with Pictures.';
+
+COMMENT ON COLUMN "Pictures_Metadata"."original_filename" IS
+    'Alkuperäinen ladatun kuvatiedoston nimi (esim. "kirkonkirja_1890_sivu5.jpg"). '
+    'Säilytetään viittauksen ja käyttöliittymän näyttöä varten.';
+
+COMMENT ON COLUMN "Pictures_Metadata"."raw_exif_data" IS
+    'Raaka EXIF-metadata JSON-muodossa. Sisältää kaikki kuvatiedoston EXIF-kentät '
+    'joita ei ole erikseen tallennettu. Mahdollistaa myöhempien kenttien lisäämisen.';
+
+COMMENT ON COLUMN "Pictures_Metadata"."preprocessing_method" IS
+    'Kuvankäsittelymenetelmä jota käytettiin ennen HTR-inferenssiä: '
+    'denoise, clahe, stretch, auto, none.';
+
+COMMENT ON COLUMN "Pictures_Metadata"."preprocessed_image_path" IS
+    'MinIO/S3 polku esikäsitellylle kuvalle. Muoto: {sha256}_preprocessed.jpg. '
+    'NULL jos kuvaa ei esikäsitelty (preprocessing_method = none).';
 
 COMMENT ON TABLE "Text_Segments" IS
     'Text regions detected by RF-DETR (class_id=1, text_region). '
@@ -398,4 +488,3 @@ ON CONFLICT ("lang_code") DO UPDATE SET
     "lang_name"   = EXCLUDED."lang_name",
     "lang_family" = EXCLUDED."lang_family",
     "script_type" = EXCLUDED."script_type";
-
