@@ -198,7 +198,105 @@ RF-DETR detects text lines with four orientation classes:
 | `rotated_cw` | 4 | Text rotated 90° clockwise |
 | `rotated_ccw` | 5 | Text rotated 90° counter-clockwise |
 
-![](docs/images/schema-visualization.png)
+## Mermaid diagram generated from ArchXAI-db-schema.sql
+
+```mermaid
+
+erDiagram
+    %% LEVEL 1 & 2: BASE ENTITIES
+    LANGUAGES ||--o{ TEXT_LANGUAGE_DETECTIONS : "lang_code"
+    KEYWORDS ||--o{ DOCUMENT_KEYWORDS : "keyword_id"
+    
+    DOCUMENTS ||--o{ PICTURES : "document_id"
+    DOCUMENTS ||--o{ TEXTS : "document_id"
+    DOCUMENTS ||--o{ PROCESSING_STATUS : "document_id"
+    DOCUMENTS ||--o{ METADATA_GENERAL : "document_id"
+    DOCUMENTS ||--o{ DOCUMENT_KEYWORDS : "document_id"
+
+    %% LEVEL 3: PICTURES & METADATA
+    PICTURES_METADATA ||--o| PICTURES : "metadata_id"
+    PICTURES ||--o{ TEXTS : "picture_id"
+
+    %% LEVEL 4: TEXTS & SEGMENTS
+    TEXTS ||--o{ TEXT_SEGMENTS : "text_id"
+    TEXTS ||--o{ TEXT_LINES : "text_id"
+    TEXTS ||--o{ TEXT_LANGUAGE_DETECTIONS : "text_id"
+    TEXTS ||--o{ PROCESSING_STATUS : "text_id"
+    TEXTS ||--o{ METADATA_ENTITIES : "text_id"
+    TEXTS ||--o{ METADATA_SENSITIVE : "text_id"
+    TEXTS ||--o{ SENTIMENT_ANALYSIS : "text_id"
+
+    %% LEVEL 5: LINE HIERARCHY
+    TEXT_SEGMENTS ||--o{ TEXT_LINES : "line_segment_id"
+
+    DOCUMENTS {
+        serial document_id PK
+        varchar document_type
+        timestamp created_at
+    }
+
+    PICTURES_METADATA {
+        serial metadata_id PK
+        bigint file_size_bytes
+        int image_width
+        int image_height
+        varchar mime_type
+        varchar original_filename
+        jsonb raw_exif_data
+        varchar preprocessing_method
+    }
+
+    PICTURES {
+        serial picture_id PK
+        int document_id FK
+        int metadata_id FK
+        char sha256_hash
+        text file_path
+    }
+
+    TEXTS {
+        serial text_id PK
+        int document_id FK
+        int picture_id FK
+        text original_raw_text
+        text corrected_text
+        real confidence_score
+        varchar detected_language_code
+        jsonb model_details
+    }
+
+    TEXT_SEGMENTS {
+        serial segment_id PK
+        int text_id FK
+        jsonb polygon_coords
+        int line_count
+        real bbox_area
+    }
+
+    TEXT_LINES {
+        serial line_id PK
+        int text_id FK
+        int segment_id FK
+        text line_text
+        jsonb polygon_coords
+        text_line_orientation orientation
+    }
+
+    TEXT_LANGUAGE_DETECTIONS {
+        serial detection_id PK
+        int text_id FK
+        varchar lang_code FK
+        real confidence
+    }
+
+    PROCESSING_STATUS {
+        int document_id PK, FK
+        processing_status status
+        varchar current_stage
+        text error_log
+    }
+```
+
 
 ## Troubleshooting
 
