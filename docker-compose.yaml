@@ -1,4 +1,8 @@
 services:
+  # =============================================================================
+  # DATABASE & STORAGE (Core Infrastructure)
+  # =============================================================================
+
   # --- PostgreSQL Database ---
   postgres-archxai:
     image: postgres:18-alpine
@@ -37,68 +41,66 @@ services:
       - ADMINER_DEFAULT_SERVER=postgres-archxai
       - ADMINER_DEFAULT_PORT=5432
     depends_on:
-      - postgres-archxai
+      postgres-archxai:
+        condition: service_healthy
 
-  # --- MinIO Object Storage ---
+  # --- SeaweedFS (S3-Compatible Storage) ---
   minio-archxai:
-    image: minio/minio:latest
-    container_name: archxai_minio
+    image: chrislusf/seaweedfs:latest
+    container_name: archxai_storage
     restart: unless-stopped
     networks:
       - archxai-internal
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "9000:9000"  # S3 API
+      - "9001:8888"  # UI (development only)
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
       TZ: ${TZ}
     volumes:
       - ${MINIO_DATA_PATH}:/data
-    command: server /data --console-address ":9001"
+    command: server -s3 -s3.port=9000
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:9000"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # --- MinIO Bucket Provisioning ---
+  # --- Storage Bucket Provisioning ---
   minio-setup:
-    image: minio/mc:latest
-    container_name: archxai_minio_setup
+    image: amazon/aws-cli:latest
+    container_name: archxai_storage_setup
     networks:
       - archxai-internal
     depends_on:
       minio-archxai:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     entrypoint: >
       /bin/sh -c "
-      mc alias set myminio http://minio-archxai:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
-      mc mb myminio/archxai-images || true;
-      # Remove or comment the below line to prevent public access
-      # mc anonymous set public myminio/archxai-images || true;
+      aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
       echo 'Bucket archxai-images is ready!';"
+
+  # =============================================================================
+  # MICROSERVICES (AI Processing)
+  # =============================================================================
 
   # --- Language Detection Service ---
   langdetect-archxai:
-    build:
-      context: ./langdetect # Path to the local folder containing Dockerfile and models
-      dockerfile: Dockerfile
-    container_name: langdetect_api
+    build: ./langdetect
+    container_name: langdetect_archxai
     restart: unless-stopped
-    ports:
-      - "8101:80" # Map host port 8101 to container port 80
     networks:
       - archxai-internal
+    ports:
+      - "8101:80"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 10s
-      timeout: 5s
+      interval: 30s
+      timeout: 10s
       retries: 3
+      start_period: 10s
 
   # --- Data Retriever API ---
   data-retriever:
@@ -117,25 +119,41 @@ services:
       postgres-archxai:
         condition: service_healthy
 
-# ---NETWORK DEFINITION ---
- # --- Image Enhancement Service ---
+  # --- Image Enhancement Service ---
   image-enhance-archxai:
-    build:
-      context: ./image-enhance
-      dockerfile: Dockerfile
-    container_name: image_enhance_api
+    build: ./image-enhance
+    container_name: image_enhance_archxai
     restart: unless-stopped
-    ports:
-      - "8102:80"
     networks:
       - archxai-internal
+    ports:
+      - "8102:80"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 10s
-      timeout: 5s
+      interval: 30s
+      timeout: 10s
       retries: 3
+      start_period: 10s
 
-# --- NETWORK DEFINITION ---
+  # --- Metadata Extraction Service ---
+  metadata-archxai:
+    build: ./metadata
+    container_name: metadata_archxai
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8103:80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+# =============================================================================
+# NETWORK DEFINITION
+# =============================================================================
 networks:
   archxai-internal:
     driver: bridge
