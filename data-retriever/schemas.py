@@ -8,6 +8,8 @@ class TextLineSchema(BaseModel):
     line_number: int
     line_text: str
     is_corrected: bool
+    orientation: Optional[str] = 'upright'
+    confidence_score: Optional[float] = None
 
     class Config:
         from_attributes = True
@@ -19,6 +21,8 @@ class TextSchema(BaseModel):
     original_raw_text: str
     corrected_text: Optional[str]
     text_origin: str
+    detected_language_code: Optional[str] = None
+    confidence_score: Optional[float] = None
     lines: List[TextLineSchema] = []
 
     class Config:
@@ -65,10 +69,6 @@ class PictureSchema(BaseModel):
     boxed_image_path: Optional[str] = None
     archive_origin: Optional[str] = None
     collection_type: Optional[str] = None
-    file_size_bytes: Optional[int] = None
-    image_width: Optional[int] = None
-    image_height: Optional[int] = None
-    mime_type: Optional[str] = None
     processed_at: Optional[datetime] = None
 
     class Config:
@@ -82,6 +82,7 @@ class DocumentSchema(BaseModel):
     texts: List[TextSchema] = []
     doc_metadata: List[MetadataSchema] = []
     keywords: List[DocumentKeywordSchema] = []
+    pictures: List[PictureSchema] = []
 
     class Config:
         from_attributes = True

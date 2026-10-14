@@ -27,6 +27,8 @@ class Text(Base):
     original_raw_text = Column(SQLText, nullable=False)
     corrected_text = Column(SQLText)
     text_origin = Column(String(20), nullable=False, default="OCR")
+    confidence_score = Column(Integer)
+    detected_language_code = Column(String(10))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     document = relationship("Document", back_populates="texts")
@@ -41,6 +43,12 @@ class TextLine(Base):
     line_number = Column(Integer, nullable=False)
     line_text = Column(SQLText, nullable=False)
     is_corrected = Column(Boolean, default=False)
+    orientation = Column(String(20), default='upright')
+    bbox_xmin = Column(Integer)
+    bbox_ymin = Column(Integer)
+    bbox_xmax = Column(Integer)
+    bbox_ymax = Column(Integer)
+    confidence_score = Column(Integer)
 
     text = relationship("Text", back_populates="lines")
 
@@ -82,21 +90,36 @@ class DocumentKeyword(Base):
     keyword = relationship("Keyword", back_populates="documents")
 
 
+class PicturesMetadata(Base):
+    __tablename__ = "Pictures_Metadata"
+
+    metadata_id = Column(Integer, primary_key=True)
+    file_size_bytes = Column(Integer)
+    image_width = Column(Integer)
+    image_height = Column(Integer)
+    mime_type = Column(String(50))
+    original_filename = Column(String(500))
+    original_extension = Column(String(20))
+    preprocessing_method = Column(String(50))
+    preprocessed_image_path = Column(SQLText)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    picture = relationship("Picture", back_populates="picture_metadata")
+
+
 class Picture(Base):
     __tablename__ = "Pictures"
 
     picture_id = Column(Integer, primary_key=True)
     document_id = Column(Integer, ForeignKey("Documents.document_id", ondelete="CASCADE"), nullable=False)
+    metadata_id = Column(Integer, ForeignKey("Pictures_Metadata.metadata_id", ondelete="SET NULL"))
     sha256_hash = Column(String(64), nullable=False)
     file_path = Column(SQLText, nullable=False)
     boxed_image_path = Column(SQLText)
     archive_origin = Column(String(50))
     collection_type = Column(String(100))
-    file_size_bytes = Column(Integer)
-    image_width = Column(Integer)
-    image_height = Column(Integer)
-    mime_type = Column(String(50))
     processed_at = Column(DateTime(timezone=True))
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 
     document = relationship("Document", back_populates="pictures")
+    picture_metadata = relationship("PicturesMetadata", back_populates="picture")  # Renamed from 'metadata'

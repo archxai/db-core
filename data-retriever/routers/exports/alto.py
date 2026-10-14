@@ -97,6 +97,11 @@ def create_alto_xml(doc) -> str:
             text_line.set("WIDTH", width)
             text_line.set("HEIGHT", height)
             
+            # Add orientation if not upright
+            orientation = getattr(line, 'orientation', 'upright')
+            if orientation and orientation != 'upright':
+                text_line.set("ORIENTATION", orientation)
+            
             string_elem = ET.SubElement(text_line, "String")
             string_elem.set("CONTENT", line.line_text)
             string_elem.set("HPOS", hpos)
@@ -217,6 +222,11 @@ async def export_all_documents_alto(db: AsyncSession = Depends(get_db)):
                 text_line.set("VPOS", vpos)
                 text_line.set("WIDTH", width)
                 text_line.set("HEIGHT", height)
+                
+                # Add orientation if not upright
+                orientation = getattr(line, 'orientation', 'upright')
+                if orientation and orientation != 'upright':
+                    text_line.set("ORIENTATION", orientation)
                 
                 string_elem = ET.SubElement(text_line, "String")
                 string_elem.set("CONTENT", line.line_text)

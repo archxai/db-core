@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 import boto3
 from botocore.config import Config
 import os
@@ -37,6 +38,13 @@ def get_object_key(picture: Picture, boxed: bool) -> str:
         return filename
 
 
+def get_content_type(picture: Picture) -> str:
+    """Get content type from picture metadata if available."""
+    if hasattr(picture, 'picture_metadata') and picture.picture_metadata:
+        return picture.picture_metadata.mime_type or 'image/jpeg'
+    return 'image/jpeg'
+
+
 @router.get("/{picture_id}")
 async def get_image(
     picture_id: int,
@@ -44,7 +52,9 @@ async def get_image(
     db: AsyncSession = Depends(get_db)
 ):
     """Retrieve an image from MinIO storage."""
-    query = select(Picture).where(Picture.picture_id == picture_id)
+    query = select(Picture).options(
+        selectinload(Picture.picture_metadata)
+    ).where(Picture.picture_id == picture_id)
     result = await db.execute(query)
     picture = result.scalar_one_or_none()
     
@@ -59,7 +69,7 @@ async def get_image(
         response = s3_client.get_object(Bucket=bucket, Key=key)
         image_data = response['Body'].read()
         
-        content_type = picture.mime_type or 'image/jpeg'
+        content_type = get_content_type(picture)
         
         return Response(
             content=image_data,
@@ -77,7 +87,9 @@ async def get_document_images(
     db: AsyncSession = Depends(get_db)
 ):
     """Retrieve all images for a document."""
-    query = select(Picture).where(Picture.document_id == document_id)
+    query = select(Picture).options(
+        selectinload(Picture.picture_metadata)
+    ).where(Picture.document_id == document_id)
     result = await db.execute(query)
     pictures = result.scalars().all()
     
@@ -98,7 +110,7 @@ async def get_document_images(
             images.append({
                 "picture_id": picture.picture_id,
                 "filename": key,
-                "content_type": picture.mime_type or 'image/jpeg',
+                "content_type": get_content_type(picture),
                 "data": image_data.hex()
             })
         except Exception as e:
