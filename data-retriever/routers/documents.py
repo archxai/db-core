@@ -134,14 +134,6 @@ async def get_all_documents(
     # Execute query
     result = await db.execute(query)
     documents = result.unique().scalars().all()
-    
-    # Debug: check picture_metadata loading
-    if documents:
-        for doc in documents:
-            for pic in doc.pictures:
-                print(f"DEBUG: picture_id={pic.picture_id}, picture_metadata={pic.picture_metadata}")
-                if pic.picture_metadata:
-                    print(f"DEBUG: original_filename={pic.picture_metadata.original_filename}")
 
     return DocumentsResponse(
         documents=[DocumentSchema.model_validate(d) for d in documents],
