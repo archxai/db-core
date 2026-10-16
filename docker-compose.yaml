@@ -102,6 +102,23 @@ services:
       retries: 3
       start_period: 10s
 
+  # --- Data Retriever API ---
+  data-retriever:
+    build:
+      context: ./data-retriever
+      dockerfile: Dockerfile
+    container_name: data_retriever
+    restart: unless-stopped
+    networks:
+      - archxai-internal
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres-archxai:5432/${DB_NAME}
+    depends_on:
+      postgres-archxai:
+        condition: service_healthy
+
   # --- Image Enhancement Service ---
   image-enhance-archxai:
     build: ./image-enhance
