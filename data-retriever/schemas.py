@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator, model_validator
 from typing import List, Optional, Any
 from datetime import datetime
 
@@ -70,6 +70,14 @@ class PictureSchema(BaseModel):
     archive_origin: Optional[str] = None
     collection_type: Optional[str] = None
     processed_at: Optional[datetime] = None
+    original_filename: Optional[str] = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def extract_original_filename(cls, data):
+        if hasattr(data, 'picture_metadata') and data.picture_metadata:
+            data.original_filename = data.picture_metadata.original_filename
+        return data
 
     class Config:
         from_attributes = True

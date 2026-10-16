@@ -1,9 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload
 
 from database import get_db
-from models import Document, Text, MetadataGeneral, DocumentKeyword
+from models import Document, Text, MetadataGeneral, DocumentKeyword, Picture
 
 
 async def get_document_by_id(db: AsyncSession, doc_id: int) -> Document:
@@ -14,13 +14,13 @@ async def get_document_by_id(db: AsyncSession, doc_id: int) -> Document:
             selectinload(Document.texts).selectinload(Text.lines),
             selectinload(Document.doc_metadata),
             selectinload(Document.keywords).selectinload(DocumentKeyword.keyword),
-            selectinload(Document.pictures)
+            joinedload(Document.pictures).joinedload(Picture.picture_metadata)
         )
         .where(Document.document_id == doc_id)
         .where(Document.deleted_at.is_(None))
     )
     result = await db.execute(query)
-    return result.scalar_one_or_none()
+    return result.unique().scalar_one_or_none()
 
 
 async def get_all_documents(db: AsyncSession):
@@ -31,7 +31,7 @@ async def get_all_documents(db: AsyncSession):
             selectinload(Document.texts).selectinload(Text.lines),
             selectinload(Document.doc_metadata),
             selectinload(Document.keywords).selectinload(DocumentKeyword.keyword),
-            selectinload(Document.pictures)
+            joinedload(Document.pictures).joinedload(Picture.picture_metadata)
         )
         .where(Document.deleted_at.is_(None))
         .order_by(Document.document_id.desc())
@@ -103,8 +103,10 @@ def document_to_dict(doc: Document) -> dict:
                 "boxed_image_path": getattr(pic, 'boxed_image_path', None),
                 "archive_origin": getattr(pic, 'archive_origin', None),
                 "collection_type": getattr(pic, 'collection_type', None),
-                "processed_at": getattr(pic, 'processed_at', None)
+                "processed_at": getattr(pic, 'processed_at', None),
+                "original_filename": getattr(pic.picture_metadata, 'original_filename', None) if pic.picture_metadata else None
             }
             for pic in doc.pictures
         ]
     }
+

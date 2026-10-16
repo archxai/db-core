@@ -57,12 +57,12 @@ async def get_all_documents(
     # Build the base select for count
     count_query = select(func.count(Document.document_id.distinct()))
     
-    # Build the base select for documents - use joinedload for pictures
+    # Build the base select for documents - use joinedload for nested picture_metadata
     query = select(Document).options(
         selectinload(Document.texts).selectinload(Text.lines),
         selectinload(Document.doc_metadata),
         selectinload(Document.keywords).selectinload(DocumentKeyword.keyword),
-        joinedload(Document.pictures)
+        joinedload(Document.pictures).joinedload(Picture.picture_metadata)
     )
     
     # Filter by keyword (case-insensitive)
@@ -131,17 +131,18 @@ async def get_all_documents(
     offset = (page - 1) * limit
     query = query.limit(limit).offset(offset)
     
-    # Execute query - use scalars() to get Document objects
+    # Execute query
     result = await db.execute(query)
     documents = result.unique().scalars().all()
     
-    # Debug: print number of pictures for first document
+    # Debug: check picture_metadata loading
     if documents:
-        print(f"DEBUG: First doc has {len(documents[0].pictures)} pictures")
-        for pic in documents[0].pictures:
-            print(f"DEBUG: Picture {pic.picture_id}, file_path: {pic.file_path}")
-    
-    # Return ALL texts for matching documents - no in-memory filtering
+        for doc in documents:
+            for pic in doc.pictures:
+                print(f"DEBUG: picture_id={pic.picture_id}, picture_metadata={pic.picture_metadata}")
+                if pic.picture_metadata:
+                    print(f"DEBUG: original_filename={pic.picture_metadata.original_filename}")
+
     return DocumentsResponse(
         documents=[DocumentSchema.model_validate(d) for d in documents],
         total=total
