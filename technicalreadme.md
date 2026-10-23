@@ -2,7 +2,7 @@
 
 ## Overview
 
-The ArchXAI Data Infrastructure provides a robust, production-ready backend for storing and managing HTR (Handwritten Text Recognition) pipeline data. It combines PostgreSQL for relational data with MinIO (S3-compatible) for binary object storage.
+The ArchXAI Data Infrastructure provides a robust, production-ready backend for storing and managing HTR (Handwritten Text Recognition) pipeline data. It combines PostgreSQL for relational data with SeaweedFS (S3-compatible) for binary object storage.
 
 ## Architecture
 
@@ -23,10 +23,73 @@ The system uses **RF-DETR** (Kansallisarkisto/rfdetr-textline-textregion-detecti
 1. **Image Ingestion**: Image uploaded to HTR API
 2. **Preprocessing**: Optional image enhancement via image-enhance service
 3. **Hash Generation**: SHA256 computed for content-addressable storage
-4. **MinIO Upload**: Image stored with hash as key (deduplication automatic)
+4. **S3 Upload**: Image stored with hash as key (deduplication automatic)
 5. **HTR Processing**: RF-DETR detection + TrOCR recognition produces text and polygons
 6. **Language Detection**: FastText service analyzes text for language probabilities
 7. **Persistence**: All results stored in PostgreSQL with proper relationships
+
+## Database Connection
+
+### Adminer (Default)
+
+Use Adminer in your browser for database management:
+
+```
+http://localhost:12100
+```
+
+Connection settings:
+- **Server**: `postgres-archxai`
+- **Database**: `archxai_db`
+- **User/Password**: from `.env`
+
+### Direct psql Access (Optional)
+
+PostgreSQL port is not exposed by default. To enable direct `psql` access:
+
+1. Uncomment the ports section in `docker-compose.yaml`:
+```yaml
+# In postgres-archxai service:
+ports:
+  - "127.0.0.1:5432:5432"  # Bind to localhost only
+```
+
+2. Restart and connect:
+```bash
+docker compose down && docker compose up -d
+psql -h localhost -p 5432 -U archxai_user archxai_db
+```
+
+### S3 Storage
+
+The storage uses SeaweedFS with an S3-compatible API. Use any S3 client:
+
+```bash
+# AWS CLI
+aws s3 ls s3://archxai-images --endpoint-url http://localhost:12101
+
+# Python boto3
+python3 << 'EOF'
+import boto3
+
+client = boto3.client(
+    's3',
+    endpoint_url='http://localhost:12101',
+    aws_access_key_id='archxai_admin',
+    aws_secret_access_key='archxai_secure_password_123'
+)
+
+# List buckets
+response = client.list_buckets()
+for bucket in response['Buckets']:
+    print(f"  {bucket['Name']}")
+
+# List objects in archxai-images bucket
+response = client.list_objects_v2(Bucket='archxai-images')
+for obj in response.get('Contents', []):
+    print(f"  {obj['Key']} ({obj['Size']} bytes)")
+EOF
+```
 
 ## Database Schema
 
@@ -101,7 +164,7 @@ CREATE TABLE "Pictures" (
     "picture_id" SERIAL PRIMARY KEY,
     "document_id" INTEGER NOT NULL REFERENCES "Documents" ON DELETE CASCADE,
     "sha256_hash" CHAR(64) NOT NULL,  -- Content-addressable ID
-    "file_path" TEXT NOT NULL,         -- MinIO storage key
+    "file_path" TEXT NOT NULL,         -- S3 storage key
     "boxed_image_path" TEXT,           -- Visualization with polygon overlays
     "archive_origin" VARCHAR(50),
     "collection_type" VARCHAR(100),
@@ -318,7 +381,7 @@ POST /process
 ├── Validate input image
 ├── Calculate SHA256 hash
 ├── Check cache (skip if exists, unless rerun=true)
-├── Upload to MinIO
+├── Upload to S3
 ├── Initialize document/picture in DB
 ├── Run HTR inference (RF-DETR + TrOCR)
 │   ├── Detect text regions (class_id=1) → Text_Segments
@@ -358,19 +421,19 @@ POST http://image-enhance-archxai/preprocess
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `DB_HOST` | Yes | PostgreSQL host (default: localhost) |
-| `DB_PORT` | Yes | PostgreSQL port (default: 5432) |
+| `DB_HOST` | Yes | PostgreSQL host (internal: `postgres-archxai`) |
+| `DB_PORT` | Yes | PostgreSQL port (internal: `5432`) |
 | `DB_USER` | Yes | Database username |
 | `DB_PASSWORD` | Yes | Database password |
-| `DB_NAME` | Yes | Database name (default: archxai_db) |
+| `DB_NAME` | Yes | Database name (default: `archxai_db`) |
 | `DB_DATA_PATH` | Yes | Host path for PostgreSQL data |
-| `MINIO_ROOT_USER` | Yes | MinIO admin username |
-| `MINIO_ROOT_PASSWORD` | Yes | MinIO admin password |
-| `MINIO_DATA_PATH` | Yes | Host path for MinIO data |
-| `TZ` | No | Timezone (default: Europe/Helsinki) |
+| `MINIO_ROOT_USER` | Yes | S3 admin username |
+| `MINIO_ROOT_PASSWORD` | Yes | S3 admin password |
+| `MINIO_DATA_PATH` | Yes | Host path for S3 data |
+| `TZ` | No | Timezone (default: `Europe/Helsinki`) |
 | `LANGDETECT_ENDPOINT` | No | Language detection URL |
 | `PREPROCESS_URL` | No | Image enhancement URL |
-| `PREPROCESSING_METHOD` | No | Default preprocessing method (default: auto) |
+| `PREPROCESSING_METHOD` | No | Default preprocessing method (default: `auto`) |
 
 ## Performance Tuning
 
@@ -444,20 +507,21 @@ FROM "Text_Lines";
 
 - **Password-protected**: All database connections require authentication
 - **Network isolation**: Services communicate only via internal Docker network
+- **Minimal exposure**: Only Adminer, S3 API, and Filer ports exposed to host
 - **Soft delete**: Records marked with `deleted_at` rather than hard deleted
 - **No sensitive data in logs**: Passwords and tokens are masked
 
 ## Backup & Recovery
 
 ```bash
-# Backup database
+# Backup database (via docker exec - works without host port)
 docker exec archxai_db pg_dump -U archxai_user archxai_db > backup.sql
 
 # Restore database
 docker exec -i archxai_db psql -U archxai_user archxai_db < backup.sql
 
-# Backup MinIO
-docker run --rm -v db-core_minio_data:/data -v $(pwd):/backup alpine tar czf /backup/minio_backup.tar.gz /data
+# Backup S3 storage
+docker run --rm -v db-core_minio_data:/data -v $(pwd):/backup alpine tar czf /backup/s3_backup.tar.gz /data
 ```
 
 ## Version History

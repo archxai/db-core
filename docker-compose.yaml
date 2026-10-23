@@ -1,9 +1,42 @@
+# =============================================================================
+# ArchXAI db-core - Infrastructure Services
+# =============================================================================
+# Documentation: https://github.com/archxai/db-core
+# 
+# PORT CONFIGURATION:
+# ===================
+# This docker-compose file defines WHICH ports are exposed to the host machine.
+# htr-core and other services access these services via Docker network
+# using container names (e.g., postgres-archxai, minio-archxai) - NOT host ports.
+#
+# EXAMPLE: htr-core connects like this:
+#   DB_HOST: "postgres-archxai"           # NOT "localhost:5432"
+#   MINIO_ENDPOINT: "minio-archxai:9000"  # NOT "localhost:9000"
+#
+# PORTS TO KEEP (visible to host):
+# - 5432  PostgreSQL    Admin/debug connections, pg dumps
+# - 8080  Adminer       Database GUI in browser
+# - 9000  MinIO S3      S3 clients, backup tools
+# - 9001  MinIO UI      Admin console (dev only)
+#
+# PORTS REMOVED (Docker network only, NOT visible to host):
+# - 8101  langdetect    Accessed from htr-core: http://langdetect-archxai/detectlanguage
+# - 8102  image-enhance Accessed from htr-core: http://image-enhance-archxai/preprocess
+# - 8103  metadata      Not used in HTR pipeline (reserved for future)
+# - 8000  data-retriever Not used in HTR pipeline (separate API)
+#
+# To re-enable a port, add it back like this:
+#   ports:
+#     - "${SERVICE_PORT:-8101}:80"
+# =============================================================================
+
 services:
   # =============================================================================
   # DATABASE & STORAGE (Core Infrastructure)
   # =============================================================================
 
   # --- PostgreSQL Database ---
+  # KEPT: Database needs host connection for admin purposes
   postgres-archxai:
     image: postgres:18-alpine
     container_name: archxai_db
@@ -15,12 +48,17 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
       PGDATA: /var/lib/postgresql/data/pgdata
-      TZ: ${TZ}
-    ports:
-      - "5432:5432"
+      TZ: ${TZ:-UTC}
+    # ================================================================
+    # KEPT: Host connection for database access (pgAdmin, psql, backups)
+    # Usage: psql -h localhost -p 5432 -U archxai_user archxai_db
+    # This is by default disabled, but enable below if needed
+    # ================================================================
+    #ports:
+    #  - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - ./dbdata/ArchXAI-db-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ${DB_DATA_PATH}:/var/lib/postgresql/data/pgdata
+      - ${DB_DATA_PATH:-./dbdata}:/var/lib/postgresql/data/pgdata
     healthcheck:      
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 10s
@@ -29,14 +67,19 @@ services:
       start_period: 15s
 
   # --- Database Management UI ---
+  # KEPT: Adminer needs host connection for browser access
   adminer-archxai:
     image: adminer:latest
     container_name: adminer_archxai
     restart: unless-stopped
     networks:
       - archxai-internal
+    # ================================================================
+    # KEPT: Host connection for browser access (http://localhost:8080)
+    # Usage: Open http://localhost:8080 in browser
+    # ================================================================
     ports:
-      - "8080:8080"
+      - "${ADMINER_PORT:-12100}:8080"
     environment:
       - ADMINER_DEFAULT_SERVER=postgres-archxai
       - ADMINER_DEFAULT_PORT=5432
@@ -52,12 +95,12 @@ services:
     networks:
       - archxai-internal
     ports:
-      - "9000:9000"  # S3 API
-      - "9001:8888"  # UI (development only)
+      - "${MINIO_S3_PORT:-12101}:9000"  # S3 API
+      - "${MINIO_FILER_PORT:-12105}:8888"  # Filer UI (for testing only)
     environment:
-      TZ: ${TZ}
+      TZ: ${TZ:-UTC}
     volumes:
-      - ${MINIO_DATA_PATH}:/data
+      - ${MINIO_DATA_PATH:-./minio_data}:/data
     command: server -s3 -s3.port=9000
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000"]
@@ -85,16 +128,31 @@ services:
   # =============================================================================
   # MICROSERVICES (AI Processing)
   # =============================================================================
+  # These services run ENTIRELY in the Docker network.
+  # htr-core and other clients connect using container names:
+  #   http://langdetect-archxai/detectlanguage
+  #   http://image-enhance-archxai/preprocess
+  # NO host ports required.
+  # =============================================================================
 
   # --- Language Detection Service ---
+  # USAGE (Docker network): http://langdetect-archxai:80/detectlanguage
+  # USAGE (htr-core): http://langdetect-archxai/detectlanguage
   langdetect-archxai:
     build: ./langdetect
     container_name: langdetect_archxai
     restart: unless-stopped
     networks:
       - archxai-internal
-    ports:
-      - "8101:80"
+    # ================================================================
+    # REMOVED: No host connection needed
+    # This service runs only via Docker network.
+    # htr-core uses: http://langdetect-archxai/detectlanguage
+    #
+    # To enable host connection for debugging, add:
+    #   ports:
+    #     - "${LANGDETECT_PORT:-8101}:80"
+    # ================================================================
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]
       interval: 30s
@@ -103,6 +161,8 @@ services:
       start_period: 10s
 
   # --- Data Retriever API ---
+  # USAGE (Docker network): http://data-retriever:8000
+  # NOTE: Not used in htr-core pipeline - separate API
   data-retriever:
     build:
       context: ./data-retriever
@@ -111,23 +171,38 @@ services:
     restart: unless-stopped
     networks:
       - archxai-internal
-    ports:
-      - "8000:8000"
     environment:
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres-archxai:5432/${DB_NAME}
+    # ================================================================
+    # REMOVED: No host connection needed in HTR pipeline
+    # This is a separate REST API for document retrieval.
+    #
+    # To enable host connection, add:
+    #   ports:
+    #     - "${DATA_RETRIEVER_PORT:-8000}:8000"
+    # ================================================================
     depends_on:
       postgres-archxai:
         condition: service_healthy
 
   # --- Image Enhancement Service ---
+  # USAGE (Docker network): http://image-enhance-archxai:80/preprocess
+  # USAGE (htr-core): http://image-enhance-archxai/preprocess
   image-enhance-archxai:
     build: ./image-enhance
     container_name: image_enhance_archxai
     restart: unless-stopped
     networks:
       - archxai-internal
-    ports:
-      - "8102:80"
+    # ================================================================
+    # REMOVED: No host connection needed
+    # This service runs only via Docker network.
+    # htr-core uses: http://image-enhance-archxai/preprocess
+    #
+    # To enable host connection for debugging, add:
+    #   ports:
+    #     - "${IMAGE_ENHANCE_PORT:-8102}:80"
+    # ================================================================
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]
       interval: 30s
@@ -136,14 +211,23 @@ services:
       start_period: 10s
 
   # --- Metadata Extraction Service ---
+  # USAGE (Docker network): http://metadata-archxai:80/extract
+  # NOTE: Not used in htr-core pipeline - reserved for future
   metadata-archxai:
     build: ./metadata
     container_name: metadata_archxai
     restart: unless-stopped
     networks:
       - archxai-internal
-    ports:
-      - "8103:80"
+    # ================================================================
+    # REMOVED: No host connection needed
+    # This service is not used in the current HTR pipeline.
+    # Can be activated in the future for metadata enhancements.
+    #
+    # To enable host connection, add:
+    #   ports:
+    #     - "${METADATA_PORT:-8103}:80"
+    # ================================================================
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]
       interval: 30s
