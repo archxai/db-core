@@ -2,6 +2,8 @@
 
 Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 
+![ArchXAI DB-Core Architecture](./docs/images/db-core-visual.jpg)
+
 ## What It Does
 
 - **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status.
@@ -124,6 +126,253 @@ psql -h localhost -p 5432 -U archxai_user archxai_db
 | **Text_Lines** | Individual text lines with polygon boundaries |
 | **Text_Language_Detections** | Detected languages with confidence rankings |
 | **Processing_Status** | Pipeline status tracking |
+
+
+## Database Schema
+
+```mermaid
+erDiagram
+    Languages ||--o{ Text_Language_Detections : "detects"
+    Keywords ||--o{ Document_Keywords : "tags"
+    Documents ||--o{ Pictures : "contains"
+    Documents ||--o{ Processing_Status : "tracks"
+    Documents ||--o{ Metadata_General : "metadata"
+    Documents ||--o{ Document_Keywords : "keywords"
+    Pictures }o--|| Pictures_Metadata : "metadata"
+    Pictures ||--o{ Texts : "transcribed"
+    Texts ||--o{ Text_Segments : "regions"
+    Texts ||--o{ Text_Lines : "lines"
+    Texts ||--o{ Text_Language_Detections : "languages"
+    Texts ||--o{ Processing_Status : "status"
+    Texts ||--o{ Metadata_Entities : "entities"
+    Texts ||--o{ Metadata_Sensitive : "pii"
+    Texts ||--o{ Sentiment_Analysis : "sentiment"
+    Text_Segments ||--o{ Text_Lines : "contains"
+
+    Languages {
+        varchar lang_code PK
+        varchar lang_name
+        varchar lang_family
+        varchar script_type
+        boolean is_active
+        timestamptz created_at
+    }
+
+    Keywords {
+        int keyword_id PK
+        varchar label UK
+        varchar category
+        real weight
+        boolean is_active
+        timestamptz created_at
+    }
+
+    Documents {
+        int document_id PK
+        varchar document_type
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz deleted_at
+    }
+
+    Pictures_Metadata {
+        int metadata_id PK
+        bigint file_size_bytes
+        int image_width
+        int image_height
+        varchar mime_type
+        varchar original_filename
+        varchar original_extension
+        varchar exif_make
+        varchar exif_model
+        timestamptz exif_datetime
+        varchar exif_software
+        int exif_orientation
+        int exif_x_resolution
+        int exif_y_resolution
+        varchar exif_resolution_unit
+        varchar color_mode
+        int bit_depth
+        boolean has_alpha
+        varchar compression_type
+        int compression_quality
+        varchar preprocessing_method
+        timestamptz preprocessed_at
+        varchar preprocessing_version
+        text preprocessed_image_path
+        jsonb raw_exif_data
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Pictures {
+        int picture_id PK
+        int document_id FK
+        int metadata_id FK
+        char sha256_hash UK
+        text file_path
+        text boxed_image_path
+        varchar archive_origin
+        varchar collection_type
+        timestamptz processed_at
+        timestamptz updated_at
+    }
+
+    Texts {
+        int text_id PK
+        int document_id FK
+        int picture_id FK
+        text original_raw_text
+        text corrected_text
+        char raw_text_sha256
+        real confidence_score
+        varchar user_chosen_language
+        varchar detected_language_code
+        varchar model_version
+        jsonb model_details
+        inference_mode inference_mode
+        text_origin text_origin
+        int character_count
+        int word_count
+        timestamptz processed_at
+        timestamptz last_corrected_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Text_Segments {
+        int segment_id PK
+        int text_id FK
+        int segment_number
+        varchar category
+        real confidence_score
+        real bbox_xmin
+        real bbox_ymin
+        real bbox_xmax
+        real bbox_ymax
+        real bbox_area
+        jsonb polygon_coords
+        int line_count
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Text_Lines {
+        int line_id PK
+        int text_id FK
+        int segment_id
+        int line_segment_id FK
+        int line_number
+        text line_text
+        real confidence_score
+        real bbox_xmin
+        real bbox_ymin
+        real bbox_xmax
+        real bbox_ymax
+        jsonb polygon_coords
+        text_line_orientation orientation
+        boolean is_corrected
+        timestamptz corrected_at
+        varchar corrected_by
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Text_Language_Detections {
+        int detection_id PK
+        int text_id FK
+        varchar lang_code FK
+        real confidence
+        int rank
+        varchar detection_method
+        timestamptz detected_at
+    }
+
+    Processing_Status {
+        int document_id PK, FK
+        processing_status status
+        varchar current_stage
+        text error_log
+        int retry_count
+        int text_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Metadata_Entities {
+        int entity_id PK
+        int text_id FK
+        varchar entity_type
+        text entity_value
+        int start_char
+        int end_char
+        real confidence_score
+        varchar extraction_method
+        boolean verified
+        varchar verified_by
+        timestamptz verified_at
+        timestamptz created_at
+    }
+
+    Metadata_Sensitive {
+        int pii_id PK
+        int text_id FK
+        varchar pii_type
+        text pii_value
+        int start_char
+        int end_char
+        varchar detection_method
+        real confidence_score
+        boolean is_confirmed
+        pii_confirmation confirmation_status
+        varchar confirmed_by
+        timestamptz confirmed_at
+        text masked_value
+        timestamptz created_at
+    }
+
+    Sentiment_Analysis {
+        int sentiment_id PK
+        int text_id FK
+        varchar label
+        real score
+        varchar model_version
+        varchar model_name
+        timestamptz analyzed_at
+    }
+
+    Metadata_General {
+        int gen_meta_id PK
+        int document_id FK
+        varchar category
+        varchar key
+        text value_text
+        real value_number
+        boolean value_boolean
+        jsonb value_json
+        char metadata_sha256
+        varchar indexer_version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    Document_Keywords {
+        int document_id PK, FK
+        int keyword_id PK, FK
+        real relevance_score
+        int frequency
+        timestamptz first_occurrence_at
+        timestamptz created_at
+    }
+```
+
+**Legend:**
+- `PK` = Primary Key
+- `FK` = Foreign Key  
+- `UK` = Unique Constraint
+- `o--` = Optional relationship (zero or more)
+- `||--` = Required relationship (one or more)
+
 
 ## Stop & Clean
 
