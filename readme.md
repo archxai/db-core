@@ -31,9 +31,9 @@ The services below are exposed to the host machine. If running on a remote serve
 
 | Service | Local URL | IP:Port | Default Port |
 |---------|-----------|---------|--------------|
-| Adminer (DB GUI) | http://localhost:12100 | http://`<server_ip>`:12100 | 12100 |
-| SeaweedFS (S3 API) | http://localhost:12101 | http://`<server_ip>`:12101 | 12101 |
-| SeaweedFS (File Browser) | http://localhost:12105 | http://`<server_ip>`:12105 | 12105 |
+| Adminer (DB GUI) | http://localhost:13100 | http://`<server_ip>`:13100 | 13100 |
+| SeaweedFS (S3 API) | http://localhost:13101 | http://`<server_ip>`:13101 | 13101 |
+| SeaweedFS (File Browser) | http://localhost:13105 | http://`<server_ip>`:13105 | 13105 |
 
 ### File Browser (Testing Only)
 
@@ -80,10 +80,10 @@ To expose them for debugging:
 1. Uncomment the debug port lines in `.env`:
 ```env
 # DEBUG PORTS - uncomment to enable host access
-LANGDETECT_PORT=12102
-IMAGE_ENHANCE_PORT=12103
-METADATA_PORT=12104
-DATA_RETRIEVER_PORT=12110
+LANGDETECT_PORT=13102
+IMAGE_ENHANCE_PORT=13103
+METADATA_PORT=13104
+DATA_RETRIEVER_PORT=13110
 ```
 
 2. Restart the services:
@@ -94,10 +94,10 @@ docker compose up -d
 
 | Service | Internal URL (Docker) | Debug Port |
 |---------|----------------------|------------|
-| Language Detection | http://langdetect-archxai/detectlanguage | 12102 |
-| Image Enhancement | http://image-enhance-archxai/preprocess | 12103 |
-| Metadata Extraction | http://metadata-archxai/extract | 12104 |
-| Data Retriever API | http://data-retriever:8000 | 12110 |
+| Language Detection | http://langdetect-archxai/detectlanguage | 13102 |
+| Image Enhancement | http://image-enhance-archxai/preprocess | 13103 |
+| Metadata Extraction | http://metadata-archxai/extract | 13104 |
+| Data Retriever API | http://data-retriever:8000 | 13110 |
 
 ### Direct Database Access
 
