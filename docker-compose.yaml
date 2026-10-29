@@ -184,8 +184,8 @@ services:
     # This is a separate REST API for document retrieval.
     #
     # To enable host connection, add:
-    #   ports:
-    #     - "${DATA_RETRIEVER_PORT:-8000}:8000"
+    ports:
+      - "${DATA_RETRIEVER_PORT:-13110}:8000"
     # ================================================================
     depends_on:
       postgres-archxai:
