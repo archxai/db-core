@@ -36,6 +36,14 @@
 # Options: unless-stopped, always, on-failure, no
 # =============================================================================
 
+# Containers reach each other (and themselves via localhost, e.g. the curl
+# health checks) directly, never through an HTTP proxy. If the host's Docker
+# client has a proxy configured (~/.docker/config.json), Docker sets
+# HTTP_PROXY/http_proxy in the containers; curl, boto3 and aws-cli would then
+# send even http://localhost:80/health and http://minio-archxai:9000 to the
+# proxy. NO_PROXY from the shell running docker compose is appended.
+x-no-proxy: &no-proxy "localhost,127.0.0.1,postgres-archxai,minio-archxai,langdetect-archxai,image-enhance-archxai,metadata-archxai,data-retriever,data_retriever,htr-api,htr-ui,${NO_PROXY:-}"
+
 services:
   # =============================================================================
   # DATABASE & STORAGE (Core Infrastructure)
@@ -105,6 +113,8 @@ services:
       - "${MINIO_FILER_PORT:-12105}:8888"  # Filer UI (for testing only)
     environment:
       TZ: ${TZ:-UTC}
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     volumes:
       - ${MINIO_DATA_PATH:-./minio_data}:/data
     command: server -s3 -s3.port=9000
@@ -126,6 +136,8 @@ services:
     environment:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     entrypoint: >
       /bin/sh -c "
       aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
@@ -150,6 +162,9 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     networks:
       - archxai-internal
+    environment:
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     # ================================================================
     # REMOVED: No host connection needed
     # This service runs only via Docker network.
@@ -178,7 +193,9 @@ services:
     networks:
       - archxai-internal
     environment:
-      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres-archxai:5432/${DB_NAME}
+      DATABASE_URL: postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres-archxai:5432/${DB_NAME}
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     # ================================================================
     # REMOVED: No host connection needed in HTR pipeline
     # This is a separate REST API for document retrieval.
@@ -200,6 +217,9 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     networks:
       - archxai-internal
+    environment:
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     # ================================================================
     # REMOVED: No host connection needed
     # This service runs only via Docker network.
@@ -225,6 +245,9 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
     networks:
       - archxai-internal
+    environment:
+      NO_PROXY: *no-proxy
+      no_proxy: *no-proxy
     # ================================================================
     # REMOVED: No host connection needed
     # This service is not used in the current HTR pipeline.
