@@ -15,6 +15,88 @@ This service provides preprocessing and enhancement methods for historical docum
 
 ---
 
+## 🚀 Quick Start
+
+### Recommended: Start with db-core
+
+The image-enhance service is designed to run as part of the `db-core` infrastructure:
+
+```bash
+cd db-core
+docker compose up -d image-enhance-archxai
+```
+
+This starts the service in the Docker network. Other services (like `htr-core`) access it via:
+```
+http://image-enhance-archxai/preprocess
+http://image-enhance-archxai/analyze
+http://image-enhance-archxai/enhance
+```
+
+### Standalone Deployment (Development/Debugging Only)
+
+For local development or debugging, you can run the service standalone:
+
+```bash
+cd db-core/image-enhance
+docker build -t image-enhance:latest .
+docker run -d --name image-enhance -p 8102:80 \
+  -e DENOISE_STRENGTH=2.0 \
+  -e CLAHE_CLIP_LIMIT=1.5 \
+  image-enhance:latest
+```
+
+The service will be available at `http://localhost:8102`.
+
+---
+
+## ⚙️ Configuration
+
+### Environment Variables
+
+| Variable | Default | Range | Description |
+|----------|---------|-------|-------------|
+| `DENOISE_STRENGTH` | `2.0` | 1.0-10.0 | Denoising intensity for non-local means |
+| `CLAHE_CLIP_LIMIT` | `1.5` | 0.5-4.0 | CLAHE contrast limit for histogram equalization |
+
+### db-core Integration
+
+When running via `db-core/docker-compose.yaml`, environment variables can be set in the `.env` file:
+
+```env
+# db-core/.env
+IMAGE_ENHANCE_DENOISE_STRENGTH=2.0
+IMAGE_ENHANCE_CLAHE_CLIP_LIMIT=1.5
+```
+
+### Available Methods
+
+#### Preprocessing Methods (Pre-Inference)
+Used to prepare images before OCR/HTR recognition.
+
+| Method | Description | Best For |
+|--------|-------------|----------|
+| `auto` | Automatically detect best method based on image quality | Recommended default |
+| `denoise` | Light non-local means denoising | Slightly noisy documents |
+| `denoise_strong` | Stronger denoising | Very noisy manuscripts |
+| `clahe` | Light CLAHE + denoising | Low contrast documents |
+| `stretch` | Mild histogram stretch | Poor dynamic range |
+| `none` | Return grayscale copy (no preprocessing) | Already clean images |
+
+#### Enhancement Methods (Post-Inference)
+Used to enhance images after text recognition.
+
+| Method | Description |
+|--------|-------------|
+| `default` | Return original image |
+| `contrast` | CLAHE contrast enhancement |
+| `binary` | Adaptive threshold binarization |
+| `sharpen` | Unsharp mask sharpening |
+| `denoise` | Non-local means denoising |
+| `upscale` | 2x upscaling with cubic interpolation |
+
+---
+
 ## 🏗️ Architecture
 
 ```
@@ -38,98 +120,36 @@ This service provides preprocessing and enhancement methods for historical docum
 
 | Integration | Endpoint Used | Purpose |
 |-------------|---------------|---------|
-| htr-core | `POST /preprocess` | Pre-inference image preparation |
-| htr-core | `POST /enhance` | Post-inference enhancement |
-| htr-core | `POST /enhance/all` | Compare all enhancement methods |
-| htr-core | `POST /analyze` | Get quality metrics & recommendations |
+| htr-core | `POST /preprocess` | Preprocess images before HTR inference |
+| htr-core | `POST /analyze` | Analyze image quality metrics |
+| htr-core | `POST /enhance` | Post-OCR image enhancement |
 
 ---
 
-## 🔧 Preprocessing Methods
-
-Preprocessing is applied **before** HTR inference to prepare raw document images.
-
-### Available Methods
-
-| Method | Description | Best For |
-|--------|-------------|----------|
-| `auto` | **Recommended.** Automatically detects best method based on image quality | Unknown document conditions |
-| `denoise` | Light non-local means denoising | Standard historical manuscripts |
-| `denoise_strong` | Stronger denoising (2× strength) | Very noisy, degraded documents |
-| `clahe` | Contrast Limited Adaptive Histogram Equalization | Low contrast documents |
-| `stretch` | Histogram normalization | Documents with poor dynamic range |
-| `none` | Grayscale conversion only | Already clean documents |
-
-### Method Selection Logic
-
-When `method=auto` is used, the service analyzes the image and selects based on:
-
-```
-Image Analysis Metrics:
-├── contrast       → RMS contrast (0-1)
-├── brightness     → Mean pixel value (0-255)
-├── dynamic_range  → 1st-99th percentile spread
-├── noise_level    → High-frequency variance ratio
-└── bleed_through  → Dark/light pixel distribution
-
-Decision Tree:
-┌────────────────────────────────────────────────────────────┐
-│ contrast < 0.15 AND dynamic_range < 0.4                    │
-│     └──▶ clahe (low contrast needs contrast enhancement)   │
-├────────────────────────────────────────────────────────────┤
-│ noise_level > 0.5                                          │
-│     └──▶ denoise_strong (very noisy)                       │
-├────────────────────────────────────────────────────────────┤
-│ noise_level > 0.3                                          │
-│     └──▶ denoise (moderately noisy)                        │
-├────────────────────────────────────────────────────────────┤
-│ bleed_through > 0.4                                        │
-│     └──▶ denoise_strong (bleed-through reduction)          │
-├────────────────────────────────────────────────────────────┤
-│ dynamic_range < 0.3                                        │
-│     └──▶ stretch (normalize histogram range)               │
-├────────────────────────────────────────────────────────────┤
-│ quality_score > 70                                         │
-│     └──▶ none (already good quality)                       │
-├────────────────────────────────────────────────────────────┤
-│ DEFAULT                                                    │
-│     └──▶ denoise (fallback)                                │
-└────────────────────────────────────────────────────────────┘
-```
-
----
-
-## ✨ Enhancement Methods
-
-Enhancement is applied **after** HTR inference for visualization or comparison.
-
-### Available Methods
-
-| Method | Description |
-|--------|-------------|
-| `default` | Return original image |
-| `contrast` | CLAHE-based contrast enhancement |
-| `binary` | Adaptive thresholding (black/white) |
-| `sharpen` | Unsharp masking |
-| `denoise` | Non-local means denoising |
-| `upscale` | 2× upscaling with cubic interpolation |
-
----
-
-## 🌐 API Reference
+## 📡 API Reference
 
 ### Base URL
-```
-http://localhost:8102  # Docker
-http://localhost:80    # Local development
-```
 
-### Endpoints
+- **Docker Network (db-core):** `http://image-enhance-archxai`
+- **Standalone:** `http://localhost:8102`
 
-#### Health Check
-```http
-GET /health
-```
+### Endpoints Overview
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check with available methods |
+| `/` | GET | Service info and endpoint listing |
+| `/preprocess` | POST | Preprocess image for HTR (pre-inference) |
+| `/enhance` | POST | Enhance single image (post-inference) |
+| `/enhance/batch` | POST | Batch enhancement for multiple images |
+| `/enhance/all` | POST | Apply ALL enhancement methods at once |
+| `/analyze` | POST | Analyze image quality and get recommendations |
+
+---
+
+### GET /health
+
+Health check endpoint. Returns service status and available methods.
 
 **Response:**
 ```json
@@ -143,45 +163,71 @@ GET /health
 
 ---
 
-#### Preprocess Image (Primary Endpoint)
-```http
-POST /preprocess
-Content-Type: application/json
+### GET /
 
+Root endpoint with service information and endpoint listing.
+
+**Response:**
+```json
 {
-  "image_base64": "...",
+  "service": "image-enhance",
+  "version": "1.0.0",
+  "endpoints": {
+    "health": "GET /health",
+    "enhance_single": "POST /enhance",
+    "enhance_batch": "POST /enhance/batch",
+    "enhance_all_methods": "POST /enhance/all",
+    "preprocess": "POST /preprocess",
+    "analyze": "POST /analyze"
+  },
+  "enhance_methods": ["default", "contrast", "binary", "sharpen", "denoise", "upscale"],
+  "preprocessing_methods": ["auto", "denoise", "denoise_strong", "clahe", "stretch", "none"]
+}
+```
+
+---
+
+### POST /preprocess
+
+Preprocess image for historical manuscripts before HTR/OCR inference.
+
+**Request Body:**
+```json
+{
+  "image_base64": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "method": "auto",
   "return_base64": true
 }
 ```
 
-**Parameters:**
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `image_base64` | string | required | Base64-encoded RGB image |
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `image_base64` | string | Required | Base64-encoded PNG/JPEG image |
 | `method` | string | `"auto"` | Preprocessing method |
-| `return_base64` | boolean | `true` | Return image data or just metrics |
+| `return_base64` | boolean | `true` | Return processed image as base64 |
 
 **Response:**
 ```json
 {
-  "preprocessed_base64": "...",
-  "preprocessed_size_bytes": 321625,
-  "method_used": "denoise",
-  "original_size_bytes": 414075,
+  "preprocessed_base64": "data:image/png;base64,...",
+  "preprocessed_size_bytes": 45231,
+  "method_used": "denoise_strong",
+  "original_size_bytes": 71437,
   "description": "Preprocessed image"
 }
 ```
 
 ---
 
-#### Analyze Image Quality
-```http
-POST /analyze
-Content-Type: application/json
+### POST /analyze
 
+Analyze image quality metrics and get preprocessing recommendations.
+
+**Request Body:**
+```json
 {
-  "image_base64": "..."
+  "image_base64": "data:image/png;base64,...",
+  "return_base64": true
 }
 ```
 
@@ -205,102 +251,121 @@ Content-Type: application/json
 }
 ```
 
+**Quality Metrics Explained:**
+
+| Metric | Range | Description |
+|--------|-------|-------------|
+| `contrast` | 0-1 | RMS contrast score |
+| `brightness` | 0-255 | Mean brightness value |
+| `dynamic_range` | 0-1 | Usage of full 0-255 range |
+| `noise_level` | 0-1 | Estimated noise level |
+| `bleed_through` | 0-1 | Bleed-through from page reverse |
+| `overall_quality` | 0-100 | Composite quality score |
+| `issues_detected` | list | Identified image problems |
+
 ---
 
-#### Enhance Single Image
-```http
-POST /enhance
-Content-Type: application/json
+### POST /enhance
 
+Enhance a single image using post-inference enhancement methods.
+
+**Request Body:**
+```json
 {
-  "image_base64": "...",
+  "image_base64": "data:image/png;base64,...",
   "method": "contrast",
   "return_base64": true
 }
 ```
 
----
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `image_base64` | string | Required | Base64-encoded image |
+| `method` | string | `"contrast"` | Enhancement method |
+| `return_base64` | boolean | `true` | Return enhanced image as base64 |
 
-#### Enhance All Methods
-```http
-POST /enhance/all
-Content-Type: application/json
-
+**Response:**
+```json
 {
-  "image_base64": "...",
-  "return_base64": true
-}
-```
-
-Returns all enhancement methods in a single request for comparison.
-
----
-
-#### Batch Enhancement
-```http
-POST /enhance/batch
-Content-Type: application/json
-
-{
-  "images_base64": ["...", "...", "..."],
-  "method": "denoise",
-  "return_base64": true
+  "enhanced_base64": "data:image/png;base64,...",
+  "enhanced_size_bytes": 45231,
+  "method_used": "contrast",
+  "original_size_bytes": 71437
 }
 ```
 
 ---
 
-## ⚙️ Configuration
+### POST /enhance/batch
 
-### Environment Variables
+Enhance multiple images with the same method in one request.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DENOISE_STRENGTH` | `2.0` | Denoising intensity (1.0-10.0) |
-| `CLAHE_CLIP_LIMIT` | `1.5` | CLAHE contrast limit (0.5-4.0) |
+**Request Body:**
+```json
+{
+  "images_base64": [
+    "data:image/png;base64,...",
+    "data:image/png;base64,...",
+    "data:image/png;base64,..."
+  ],
+  "method": "contrast",
+  "return_base64": true
+}
+```
 
-### Docker Configuration
-
-```yaml
-# docker-compose.yaml (db-core)
-image-enhance-archxai:
-  build:
-    context: ./image-enhance
-    dockerfile: Dockerfile
-  container_name: image_enhance_api
-  ports:
-    - "8102:80"
-  healthcheck:
-    test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-    interval: 10s
-    timeout: 5s
-    retries: 3
+**Response:**
+```json
+{
+  "results": [
+    {
+      "enhanced_base64": "data:image/png;base64,...",
+      "enhanced_size_bytes": 45231,
+      "method_used": "contrast",
+      "original_size_bytes": 71437
+    }
+  ],
+  "total_count": 3,
+  "success_count": 3,
+  "failed_count": 0
+}
 ```
 
 ---
 
-## 🐳 Docker Deployment
+### POST /enhance/all
 
-### Build
-```bash
-cd db-core/image-enhance
-docker build -t image-enhance:latest .
+Apply ALL enhancement methods at once in a single request.
+
+**Request Body:**
+```json
+{
+  "image_base64": "data:image/png;base64,...",
+  "return_base64": true
+}
 ```
 
-### Run
-```bash
-docker run -d \
-  --name image-enhance \
-  -p 8102:80 \
-  -e DENOISE_STRENGTH=2.0 \
-  -e CLAHE_CLIP_LIMIT=1.5 \
-  image-enhance:latest
-```
-
-### Or via Docker Compose
-```bash
-cd db-core
-docker compose up -d image-enhance-archxai
+**Response:**
+```json
+{
+  "original_size_bytes": 71437,
+  "methods": [
+    {
+      "method": "default",
+      "enhanced_base64": "data:image/png;base64,...",
+      "enhanced_size_bytes": 71437,
+      "success": true,
+      "error": null
+    },
+    {
+      "method": "contrast",
+      "enhanced_base64": "data:image/png;base64,...",
+      "enhanced_size_bytes": 45231,
+      "success": true,
+      "error": null
+    }
+  ],
+  "available_methods": ["default", "contrast", "binary", "sharpen", "denoise", "upscale"]
+}
 ```
 
 ---
@@ -308,123 +373,254 @@ docker compose up -d image-enhance-archxai
 ## 📝 Usage Examples
 
 ### Python (httpx)
+
 ```python
 import httpx
 import base64
 
-# Load image
-with open("manuscript.jpg", "rb") as f:
-    image_b64 = base64.b64encode(f.read()).decode()
 
-# Preprocess
-async with httpx.AsyncClient() as client:
-    response = await client.post(
-        "http://localhost:8102/preprocess",
-        json={
-            "image_base64": image_b64,
-            "method": "auto"
-        }
-    )
-    result = response.json()
-    
-# Get preprocessed image
-preprocessed_bytes = base64.b64decode(result["preprocessed_base64"])
+# Helper to encode image file to base64
+def encode_image(path: str) -> str:
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
+
+
+# Analyze image quality
+image_b64 = encode_image("manuscript.jpg")
+
+response = httpx.post(
+    "http://localhost:8102/analyze",
+    json={"image_base64": image_b64}
+)
+analysis = response.json()
+print(f"Quality Score: {analysis['quality_score']}")
+print(f"Recommended: {analysis['recommended_method']}")
+print(f"Issues: {analysis['issues']}")
+
+
+# Preprocess with auto-detection (recommended)
+response = httpx.post(
+    "http://localhost:8102/preprocess",
+    json={"image_base64": image_b64, "method": "auto"}
+)
+preprocessed = response.json()
+print(f"Method used: {preprocessed['method_used']}")
+
+
+# Preprocess with specific method
+response = httpx.post(
+    "http://localhost:8102/preprocess",
+    json={
+        "image_base64": image_b64,
+        "method": "denoise_strong",
+        "return_base64": True
+    }
+)
+
+
+# Enhance post-OCR result
+response = httpx.post(
+    "http://localhost:8102/enhance",
+    json={"image_base64": image_b64, "method": "contrast"}
+)
+
+
+# Apply all enhancement methods
+response = httpx.post(
+    "http://localhost:8102/enhance/all",
+    json={"image_base64": image_b64, "return_base64": True}
+)
+all_results = response.json()
+for result in all_results["methods"]:
+    print(f"{result['method']}: {'Success' if result['success'] else result['error']}")
+
+
+# Batch processing
+images = [encode_image(f"page_{i}.jpg") for i in range(3)]
+response = httpx.post(
+    "http://localhost:8102/enhance/batch",
+    json={"images_base64": images, "method": "sharpen"}
+)
+batch_result = response.json()
+print(f"Success: {batch_result['success_count']}/{batch_result['total_count']}")
 ```
 
 ### cURL
+
 ```bash
-# Preprocess with auto-detection
-curl -X POST "http://localhost:8102/preprocess" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "image_base64": "'$(base64 -w 0 manuscript.jpg)'",
-    "method": "auto"
-  }'
+# Health check
+curl http://localhost:8102/health
 
 # Analyze image quality
-curl -X POST "http://localhost:8102/analyze" \
+curl -X POST http://localhost:8102/analyze \
   -H "Content-Type: application/json" \
-  -d '{
-    "image_base64": "'$(base64 -w 0 manuscript.jpg)'"
-  }'
+  -d '{"image_base64": "'$(base64 -w0 image.jpg)'"}'
+
+# Preprocess image
+curl -X POST http://localhost:8102/preprocess \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "'$(base64 -w0 image.jpg)'", "method": "auto"}'
+
+# Preprocess with specific method
+curl -X POST http://localhost:8102/preprocess \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "'$(base64 -w0 image.jpg)'", "method": "denoise_strong"}'
+
+# Enhance image
+curl -X POST http://localhost:8102/enhance \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "'$(base64 -w0 image.jpg)'", "method": "contrast"}'
+
+# Apply all methods
+curl -X POST http://localhost:8102/enhance/all \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "'$(base64 -w0 image.jpg)'", "return_base64": true}'
 ```
 
 ---
 
-## 📁 Project Structure
+## 📊 Workflow Examples
+
+### HTR Pipeline Integration
 
 ```
-image-enhance/
-├── api_image_enhance.py      # FastAPI application & endpoints
-├── func_image_enhance.py     # Core image processing functions
-├── schemas/
-│   └── image_enhance.py      # Pydantic models
-├── Dockerfile
-└── README.md
+┌──────────────────────────────────────────────────────────────────────────┐
+│                         Recommended HTR Pipeline                          │
+└──────────────────────────────────────────────────────────────────────────┘
+
+1. IMAGE INPUT
+   │
+   ▼
+2. ANALYZE QUALITY (optional, for logging/inspection)
+   │   POST /analyze
+   ▼
+3. PREPROCESS (auto-recommended or manual selection)
+   │   POST /preprocess
+   │
+   ├── Low contrast → clahe
+   ├── Noisy → denoise / denoise_strong
+   ├── Bleed-through → denoise_strong
+   ├── Good quality → none
+   │
+   ▼
+4. HTR INFERENCE (TrOCR or similar)
+   │
+   ▼
+5. POST-ENHANCE (optional, for visualization/validation)
+       POST /enhance or POST /enhance/all
 ```
 
----
-
-## 🔬 Technical Details
-
-### Image Format
-- **Input:** Base64-encoded RGB image (JPEG/PNG)
-- **Output:** Base64-encoded RGB PNG image
-- **Processing:** OpenCV (cv2) + NumPy
-
-### Quality Metrics Calculation
+### Example: Complete Manuscript Processing
 
 ```python
-contrast       = gray.std() / 255.0                    # RMS contrast
-brightness     = gray.mean()                           # Mean intensity
-dynamic_range  = (np.percentile(gray, 99) - np.percentile(gray, 1)) / 255.0
-noise_level    = min(1.0, cv2.Laplacian(gray).var() / (gray.var() + 1e-6))
-bleed_through  = max(dark_area_ratio, light_area_ratio, bimodal_score)
-quality_score  = contrast_contrib + dynamic_range_contrib - noise_penalty - bleed_penalty
-```
+import httpx
 
-### Denoising Parameters
-
-```python
-_light_denoise():
-  h = DENOISE_STRENGTH (default: 2.0, range: 1.0-10.0)
-  templateWindowSize = 5
-  searchWindowSize = 11
-  algorithm = cv2.fastNlMeansDenoising()
-```
-
-### CLAHE Parameters
-
-```python
-_light_clahe():
-  clipLimit = CLAHE_CLIP_LIMIT (default: 1.5, range: 0.5-4.0)
-  tileGridSize = (8, 8)
+def process_manuscript(image_b64: str) -> dict:
+    """Complete manuscript processing pipeline."""
+    
+    # Step 1: Analyze image quality
+    analyze_resp = httpx.post(
+        "http://localhost:8102/analyze",
+        json={"image_base64": image_b64}
+    )
+    analysis = analyze_resp.json()
+    
+    # Step 2: Preprocess with recommended method
+    preprocess_resp = httpx.post(
+        "http://localhost:8102/preprocess",
+        json={
+            "image_base64": image_b64,
+            "method": analysis["recommended_method"],
+            "return_base64": True
+        }
+    )
+    preprocessed = preprocess_resp.json()
+    
+    # Step 3: HTR inference would go here
+    # htr_result = trocr_infer(preprocessed["preprocessed_base64"])
+    
+    # Step 4: Optional post-enhancement for visualization
+    enhance_resp = httpx.post(
+        "http://localhost:8102/enhance",
+        json={
+            "image_base64": preprocessed["preprocessed_base64"],
+            "method": "contrast"
+        }
+    )
+    
+    return {
+        "analysis": analysis,
+        "preprocessed": preprocessed,
+        "preprocess_method": preprocessed["method_used"]
+    }
 ```
 
 ---
 
-## 🚀 Performance
+## 🔧 Local Development
 
-| Operation | Typical Latency |
-|-----------|-----------------|
-| Preprocess (denoise) | ~50-100ms for 1024×1024 image |
-| Analyze (quality metrics) | ~20-30ms |
-| Batch (10 images) | ~300-500ms total |
+### Setup
+```bash
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run service
+python api_image_enhance.py
+```
+
+### Requirements
+```
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.0.0
+opencv-python>=4.10.0
+numpy>=1.26.0
+Pillow>=10.0.0
+httpx>=0.27.0
+```
 
 ---
 
-## 🔗 Related Services
+## 🧪 Testing
 
-| Service | Port | Purpose |
-|---------|------|---------|
-| PostgreSQL | 5432 | Metadata storage |
-| MinIO | 9000 | Image storage |
-| htr-core | 8081 | Main HTR inference |
-| langdetect | 8101 | Language detection |
-| **image-enhance** | **8102** | **Image preprocessing** |
+### Health Check
+```bash
+curl http://localhost:8102/health | jq
+```
+
+### Test Preprocessing Methods
+```python
+import httpx
+
+methods = ["auto", "denoise", "denoise_strong", "clahe", "stretch", "none"]
+image = open("test.jpg", "rb").read()
+
+for method in methods:
+    resp = httpx.post(
+        "http://localhost:8102/preprocess",
+        json={"image_base64": base64.b64encode(image).decode(), "method": method}
+    )
+    print(f"{method}: {resp.status_code}")
+```
+
+---
+
+## 📝 Changelog
+
+### v1.0.0
+- Initial release
+- Preprocessing methods: auto, denoise, denoise_strong, clahe, stretch, none
+- Enhancement methods: default, contrast, binary, sharpen, denoise, upscale
+- Batch processing support
+- Quality analysis endpoint
+- Environment-configurable parameters
 
 ---
 
 ## 📄 License
 
-Part of the ArchXAI HTR ecosystem. See main repository for details.
+Internal ArchXAI project - All rights reserved

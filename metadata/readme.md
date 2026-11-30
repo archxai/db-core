@@ -264,17 +264,17 @@ networks:
 
 ---
 
-## Yhteenveto
+## Summary
 
-| Tiedosto | Kuvaus |
-|----------|--------|
-| `metadata/api_metadata.py` | FastAPI endpointit |
-| `metadata/func_metadata.py` | Metadata extraction logiikka |
-| `metadata/schemas.py` | Pydantic mallit |
+| File | Description |
+|------|-------------|
+| `metadata/api_metadata.py` | FastAPI endpoints |
+| `metadata/func_metadata.py` | Metadata extraction logic |
+| `metadata/schemas.py` | Pydantic models |
 | `metadata/Dockerfile` | Container build |
-| `metadata/readme.md` | Dokumentaatio |
-| `docker-compose.yaml` | Päivitetty sisältämään metadata-palvelu |
+| `metadata/readme.md` | Documentation |
+| `docker-compose.yaml` | Updated to include metadata service |
 
-**Palvelun URL htr-core/ocr-core -kontekstissa:**
+**Service URL in htr-core/ocr-core context:**
 ```
 http://metadata-archxai/extract
