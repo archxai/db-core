@@ -1,0 +1,8 @@
+# db-core/langdetect/requirements.txt
+# fastText fork compatible with NumPy 2.x (provides the `fasttext` module)
+fasttext-numpy2
+# py3langid provides the `py3langid.langid` module used by func_langdetect.py
+# (>= 0.4.0: bundled MODEL_FILE, from_modelstring() removed)
+py3langid>=0.4.0
+fastapi>=0.115.0
+uvicorn>=0.30.0

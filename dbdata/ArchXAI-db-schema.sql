@@ -390,6 +390,24 @@ CREATE INDEX "idx_sentiment_text_id"   ON "Sentiment_Analysis"  ("text_id");
 CREATE INDEX "idx_genmeta_document_id" ON "Metadata_General"    ("document_id");
 
 -- =============================================================================
+-- INDEXES FOR INDEXER PERFORMANCE (minimal additions)
+-- =============================================================================
+
+-- Optimized index for indexer-core polling
+-- Finds texts without sentiment OR entities efficiently
+CREATE INDEX IF NOT EXISTS "idx_texts_needs_indexing" 
+ON "Texts" ("text_id", "created_at")
+WHERE NOT EXISTS (
+    SELECT 1 FROM "Sentiment_Analysis" sa 
+    WHERE sa."text_id" = "Texts"."text_id"
+)
+AND NOT EXISTS (
+    SELECT 1 FROM "Metadata_Entities" me 
+    WHERE me."text_id" = "Texts"."text_id"
+);
+
+
+-- =============================================================================
 -- 4. COMMENTS
 -- =============================================================================
 
@@ -445,6 +463,11 @@ COMMENT ON COLUMN "Text_Lines"."line_segment_id" IS
 
 COMMENT ON COLUMN "Text_Lines"."segment_id" IS
     'Parent region ID from RF-DETR detection. NULL when inserting, matches line_segment_id.';
+
+COMMENT ON COLUMN "Text_Language_Detections"."detection_method" IS
+    'Engine that produced this detection: fasttext, py3langid, or '
+    'fasttext+py3langid (language confirmed by both engines). '
+    'Legacy rows written before per-engine attribution may say fasttext.';
 
 -- =============================================================================
 -- 5. INITIAL DATA: Populate Languages Table

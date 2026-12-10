@@ -156,8 +156,8 @@ services:
     # htr-core uses: http://langdetect-archxai/detectlanguage
     #
     # To enable host connection for debugging, add:
-    #   ports:
-    #     - "${LANGDETECT_PORT:-8101}:80"
+    ports:
+      - "${LANGDETECT_PORT:-13102}:80"
     # ================================================================
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:80/health"]

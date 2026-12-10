@@ -1,15 +1,19 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-
+COPY requirements.txt .
 # Install dependencies (including curl for the healthcheck)
 RUN apt-get update && apt-get install -y --no-install-recommends curl && \
-    pip install "fastapi[all]" uvicorn fasttext-numpy2 && \
+    pip install --no-cache-dir -r requirements.txt && \
     rm -rf /var/lib/apt/lists/*
 
-# copy application code
-COPY api_langdetect.py .
+# Copy application code (config.py and exceptions.py are required by
+# func_langdetect.py at import time; missing them caused ModuleNotFoundError)
+COPY config.py .
+COPY exceptions.py .
+COPY schemas.py .
 COPY func_langdetect.py .
+COPY api_langdetect.py .
 COPY ./fasttext-models ./fasttext-models
 
 # Add a healthcheck that hits the /health endpoint
