@@ -129,7 +129,8 @@ services:
     entrypoint: >
       /bin/sh -c "
       aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
-      echo 'Bucket archxai-images is ready!';"
+      aws s3 mb s3://archxai-born-digital --endpoint-url http://minio-archxai:9000 || true;
+      echo 'Buckets archxai-images and archxai-born-digital are ready!';"
 
   # =============================================================================
   # MICROSERVICES (AI Processing)

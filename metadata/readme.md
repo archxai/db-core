@@ -4,7 +4,7 @@ Extracts comprehensive metadata from uploaded images including EXIF data, file p
 
 ## Overview
 
-This service provides a centralized way to extract metadata from images. It's used by both HTR and OCR cores to store image information in the database.
+This service provides a centralized way to extract metadata from images. It is used by HTR/OCR cores (and other services) to collect image information for the `Pictures_Metadata` database table.
 
 ## Features
 
@@ -16,6 +16,15 @@ This service provides a centralized way to extract metadata from images. It's us
 - **Raw EXIF Backup**: All raw EXIF data stored as JSON
 
 ## API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/` | GET | Service info and endpoint listing |
+| `/extract` | POST | Extract metadata from an uploaded file (multipart) |
+| `/extract/base64` | POST | Extract metadata from a base64-encoded image |
+| `/extract/file` | POST | Extract metadata from a server-side file path (testing only) |
+| `/docs` | GET | Swagger UI |
 
 ### Health Check
 ```http
@@ -51,54 +60,50 @@ filename: <optional original filename>
   "exif_make": "Canon",
   "exif_model": "EOS 5D",
   "exif_datetime": "2024-01-15T10:30:00",
+  "exif_software": "Adobe Photoshop 24.0",
   "exif_orientation": 1,
+  "exif_x_resolution": 300,
+  "exif_y_resolution": 300,
+  "exif_resolution_unit": "inch",
   "color_mode": "RGB",
   "bit_depth": 24,
   "has_alpha": false,
   "compression_type": "JPEG",
-  "raw_exif_data": { ... }
+  "compression_quality": 92,
+  "raw_exif_data": { }
 }
 ```
 
 ### Extract Metadata (Base64)
 ```http
 POST /extract/base64
-Content-Type: application/x-www-form-urlencoded
+Content-Type: multipart/form-data
 
 image_base64: <base64 encoded image>
 filename: <optional original filename>
 ```
 
+### Extract Metadata (File Path)
+```http
+POST /extract/file
+Content-Type: multipart/form-data
+
+file_path: /path/to/image.jpg
+```
+
+> `/extract/file` reads a path inside the container — primarily for testing. In production, use `/extract` with a multipart upload.
+
 ## Usage
 
 ### Docker Compose Integration
 
-The service is automatically started with the db-core infrastructure:
+The service is automatically built and started with the db-core infrastructure (service `metadata-archxai`, container `metadata_archxai`). It runs inside the Docker network and is **not exposed** to the host by default.
 
-```yaml
-metadata-archxai:
-  build: ./metadata
-  container_name: archxai_metadata
-  networks:
-    - archxai-internal
-  ports:
-    - "8103:80"  # Optional: expose for debugging
-  healthcheck:
-    test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-    interval: 30s
-    timeout: 10s
-    retries: 3
-```
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `80` | Service port |
+To enable host access for debugging, uncomment `METADATA_PORT=13104` in `db-core/.env` and the matching `ports:` block in `db-core/docker-compose.yaml`, then restart. The service will be available at `http://localhost:13104`.
 
 ### Integration with HTR/OCR Cores
 
-Set the metadata service URL in the core's environment:
+Other services call it inside the Docker network:
 
 ```env
 METADATA_SERVICE_URL=http://metadata-archxai/extract
@@ -112,8 +117,17 @@ The core will automatically call this endpoint when processing images.
 |-------------|-------------|
 | 200 | Success |
 | 400 | Invalid image data |
-| 404 | File not found (file endpoint only) |
+| 404 | File not found (`/extract/file` only) |
 | 500 | Internal error |
+
+## Project Files
+
+| File | Description |
+|------|-------------|
+| `api_metadata.py` | FastAPI endpoints |
+| `func_metadata.py` | Metadata extraction logic |
+| `schemas.py` | Pydantic models |
+| `Dockerfile` | Container build |
 
 ## Dependencies
 
@@ -121,160 +135,4 @@ The core will automatically call this endpoint when processing images.
 - FastAPI
 - Pillow (PIL)
 - python-multipart
-```
 
----
-
-## 6. Päivitetty docker-compose.yaml
-
-```yaml docker-compose.yaml
-services:
-  # --- PostgreSQL Database ---
-  postgres-archxai:
-    image: postgres:18-alpine
-    container_name: archxai_db
-    restart: unless-stopped    
-    networks:
-      - archxai-internal
-    environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
-      PGDATA: /var/lib/postgresql/data/pgdata
-      TZ: ${TZ}
-    ports:
-      - "5432:5432"
-    volumes:
-      - ./dbdata/ArchXAI-db-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ${DB_DATA_PATH}:/var/lib/postgresql/data/pgdata
-    healthcheck:      
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
-  # --- Database Management UI ---
-  adminer-archxai:
-    image: adminer:latest
-    container_name: adminer_archxai
-    restart: unless-stopped
-    networks:
-      - archxai-internal
-    ports:
-      - "8080:8080"
-    environment:
-      - ADMINER_DEFAULT_SERVER=postgres-archxai
-      - ADMINER_DEFAULT_PORT=5432
-    depends_on:
-      - postgres-archxai
-
-  # --- SeaweedFS (Community Image for easy distribution) ---
-  minio-archxai:
-    image: chrislusf/seaweedfs:latest
-    container_name: archxai_storage
-    restart: unless-stopped
-    networks:
-      - archxai-internal
-    ports:
-      - "9000:9000" # S3 API
-      - "9001:8888" # UI: Host 9001 -> Container 8888
-    environment:
-      TZ: ${TZ}
-    volumes:
-      - ${MINIO_DATA_PATH}:/data
-    command: server -s3 -s3.port=9000
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # --- Storage Bucket Provisioning ---
-  minio-setup:
-    image: amazon/aws-cli:latest
-    container_name: archxai_storage_setup
-    networks:
-      - archxai-internal
-    depends_on:
-      minio-archxai:
-        condition: service_healthy
-    environment:
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-    entrypoint: >
-      /bin/sh -c "
-      aws s3 mb s3://archxai-images --endpoint-url http://minio-archxai:9000 || true;
-      echo 'Bucket archxai-images is ready in SeaweedFS!'"
-
-  # --- Language Detection Service ---
-  langdetect-archxai:
-    build: ./langdetect
-    container_name: langdetect_archxai
-    restart: unless-stopped
-    networks:
-      - archxai-internal
-    ports:
-      - "8101:80"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-
-  # --- Image Enhancement Service ---
-  image-enhance-archxai:
-    build: ./image-enhance
-    container_name: image_enhance_archxai
-    restart: unless-stopped
-    networks:
-      - archxai-internal
-    ports:
-      - "8102:80"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-
-  # --- Metadata Extraction Service (NEW) ---
-  metadata-archxai:
-    build: ./metadata
-    container_name: metadata_archxai
-    restart: unless-stopped
-    networks:
-      - archxai-internal
-    ports:
-      - "8103:80"  # Optional: for debugging
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-
-# --- NETWORK DEFINITION ---
-networks:
-  archxai-internal:
-    driver: bridge
-    name: archxai-internal
-```
-
----
-
-## Summary
-
-| File | Description |
-|------|-------------|
-| `metadata/api_metadata.py` | FastAPI endpoints |
-| `metadata/func_metadata.py` | Metadata extraction logic |
-| `metadata/schemas.py` | Pydantic models |
-| `metadata/Dockerfile` | Container build |
-| `metadata/readme.md` | Documentation |
-| `docker-compose.yaml` | Updated to include metadata service |
-
-**Service URL in htr-core/ocr-core context:**
-```
-http://metadata-archxai/extract

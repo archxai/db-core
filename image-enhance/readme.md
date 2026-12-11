@@ -33,6 +33,8 @@ http://image-enhance-archxai/analyze
 http://image-enhance-archxai/enhance
 ```
 
+> **Note:** by default the service is **not** exposed to the host machine. To test it from your browser or curl, uncomment `IMAGE_ENHANCE_PORT=13103` in `db-core/.env` and the matching `ports:` block in `db-core/docker-compose.yaml`, then restart — it will be available at `http://localhost:13103`.
+
 ### Standalone Deployment (Development/Debugging Only)
 
 For local development or debugging, you can run the service standalone:
@@ -54,6 +56,8 @@ The service will be available at `http://localhost:8102`.
 
 ### Environment Variables
 
+The service reads these variables at startup:
+
 | Variable | Default | Range | Description |
 |----------|---------|-------|-------------|
 | `DENOISE_STRENGTH` | `2.0` | 1.0-10.0 | Denoising intensity for non-local means |
@@ -61,12 +65,14 @@ The service will be available at `http://localhost:8102`.
 
 ### db-core Integration
 
-When running via `db-core/docker-compose.yaml`, environment variables can be set in the `.env` file:
+> **Note:** `db-core/docker-compose.yaml` currently passes **no environment variables** to this service, so setting `IMAGE_ENHANCE_*` entries in `db-core/.env` has no effect. To customize the values, add them to the `image-enhance-archxai` service in `db-core/docker-compose.yaml`:
 
-```env
-# db-core/.env
-IMAGE_ENHANCE_DENOISE_STRENGTH=2.0
-IMAGE_ENHANCE_CLAHE_CLIP_LIMIT=1.5
+```yaml
+  image-enhance-archxai:
+    build: ./image-enhance
+    environment:
+      - DENOISE_STRENGTH=2.0
+      - CLAHE_CLIP_LIMIT=1.5
 ```
 
 ### Available Methods
@@ -111,7 +117,7 @@ Used to enhance images after text recognition.
 │                              │                                    │
 │                    ┌─────────┴─────────┐                        │
 │                    │ image-enhance     │                        │
-│                    │ (FastAPI :8102)   │                        │
+│                    │ (FastAPI :80)     │                        │
 │                    └───────────────────┘                        │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -130,8 +136,9 @@ Used to enhance images after text recognition.
 
 ### Base URL
 
-- **Docker Network (db-core):** `http://image-enhance-archxai`
-- **Standalone:** `http://localhost:8102`
+- **Docker Network (db-core):** `http://image-enhance-archxai` (container port 80)
+- **Via db-core debug port (if enabled):** `http://localhost:13103`
+- **Standalone (with the `docker run -p 8102:80` command below):** `http://localhost:8102`
 
 ### Endpoints Overview
 
@@ -372,6 +379,8 @@ Apply ALL enhancement methods at once in a single request.
 
 ## 📝 Usage Examples
 
+> The examples below use `http://localhost:8102` (the standalone/debug port). Adjust the host/port to match your deployment: Docker network → `http://image-enhance-archxai`, db-core debug port → `http://localhost:13103`.
+
 ### Python (httpx)
 
 ```python
@@ -573,14 +582,15 @@ python api_image_enhance.py
 ```
 
 ### Requirements
+
+Installed directly in the Docker image (see `Dockerfile`); there is no `requirements.txt`:
+
 ```
-fastapi>=0.115.0
-uvicorn>=0.30.0
-pydantic>=2.0.0
-opencv-python>=4.10.0
-numpy>=1.26.0
-Pillow>=10.0.0
-httpx>=0.27.0
+fastapi[all]
+uvicorn
+opencv-python-headless
+numpy
+pillow
 ```
 
 ---

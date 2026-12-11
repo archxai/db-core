@@ -7,8 +7,14 @@ Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 ## What It Does
 
 - **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status.
-- **SeaweedFS (S3-Compatible)**: Object storage for original and processed images using content-addressable storage (SHA256).
+- **SeaweedFS (S3-Compatible)**: Object storage for original and processed images using content-addressable storage (SHA256). Two buckets are provisioned automatically: `archxai-images` (scanned images) and `archxai-born-digital` (born-digital files ingested by indexer-core).
 - **Adminer**: Web-based database management interface.
+- **Language Detection** (`langdetect-archxai`): Dual-engine language detection (fastText + py3langid).
+- **Image Enhancement** (`image-enhance-archxai`): Preprocessing and enhancement of manuscript images.
+- **Metadata Extraction** (`metadata-archxai`): EXIF and file property extraction from images.
+- **Data Retriever API** (`data-retriever`): REST API for fetching documents and images, with JSON/XML/ALTO/ZIP exports.
+
+> **New here?** Follow the step-by-step beginner guide: [GETTING_STARTED.md](./GETTING_STARTED.md)
 
 ## Quick Start
 
@@ -41,10 +47,10 @@ The services below are exposed to the host machine. If running on a remote serve
 
 Browse stored files in your browser:
 ```
-http://localhost:12105
+http://localhost:13105
 ```
 
-Navigate to `archxai-images` bucket to see uploaded images.
+Navigate to the `archxai-images` bucket (scanned images) or `archxai-born-digital` (born-digital files) to see stored objects.
 
 ## Environment Variables
 
@@ -54,6 +60,9 @@ Default values from `.env.example`:
 # GENERAL
 TZ=Europe/Helsinki
 
+# RESTART POLICY
+RESTART_POLICY=unless-stopped
+
 # DATABASE
 DB_USER=archxai_user
 DB_PASSWORD=archxai_pass123
@@ -61,43 +70,42 @@ DB_NAME=archxai_db
 DB_DATA_PATH=./dbdata/postgres_archxai
 
 # ADMINER
-ADMINER_PORT=12100
+ADMINER_PORT=13100
 
 # S3 STORAGE (SeaweedFS)
 MINIO_ROOT_USER=archxai_admin
 MINIO_ROOT_PASSWORD=archxai_secure_password_123
 MINIO_DATA_PATH=./minio_data
-MINIO_S3_PORT=12101
-MINIO_FILER_PORT=12105
+MINIO_S3_PORT=13101
+MINIO_FILER_PORT=13105
 ```
 
-### Exposing Internal Services (Optional)
+### Exposing Internal Services
 
-Internal services (language detection, image enhancement, metadata extraction) run in the Docker network by default. They are **not exposed** to the host unless explicitly enabled.
+The microservices live inside the Docker network and talk to each other using container names. How they are exposed to the **host** differs per service:
 
-To expose them for debugging:
+| Service | Internal URL (Docker) | Host Port | Exposed by Default? |
+|---------|----------------------|-----------|---------------------|
+| Language Detection | http://langdetect-archxai/detectlanguage | 13102 | Yes |
+| Data Retriever API | http://data-retriever:8000 | 13110 | Yes |
+| Image Enhancement | http://image-enhance-archxai/preprocess | 13103 | No (opt-in) |
+| Metadata Extraction | http://metadata-archxai/extract | 13104 | No (opt-in) |
 
-1. Uncomment the debug port lines in `.env`:
+> **Note:** `docker-compose.yaml` defines fallback defaults for `LANGDETECT_PORT` (13102) and `DATA_RETRIEVER_PORT` (13110), so commenting these out in `.env` does **not** hide the services. To hide them, also comment out their `ports:` blocks in `docker-compose.yaml`.
+
+To expose a service that is off by default (image-enhance, metadata):
+
+1. Uncomment its debug port line in `.env`:
 ```env
-# DEBUG PORTS - uncomment to enable host access
-LANGDETECT_PORT=13102
 IMAGE_ENHANCE_PORT=13103
 METADATA_PORT=13104
-DATA_RETRIEVER_PORT=13110
 ```
 
-2. Restart the services:
+2. Make sure the matching `ports:` block in `docker-compose.yaml` is active, then restart:
 ```bash
 docker compose down
 docker compose up -d
 ```
-
-| Service | Internal URL (Docker) | Debug Port |
-|---------|----------------------|------------|
-| Language Detection | http://langdetect-archxai/detectlanguage | 13102 |
-| Image Enhancement | http://image-enhance-archxai/preprocess | 13103 |
-| Metadata Extraction | http://metadata-archxai/extract | 13104 |
-| Data Retriever API | http://data-retriever:8000 | 13110 |
 
 ### Direct Database Access
 
@@ -119,13 +127,20 @@ psql -h localhost -p 5432 -U archxai_user archxai_db
 | Table | Description |
 |-------|-------------|
 | **Documents** | Top-level grouping for related images |
-| **Pictures** | Image metadata with SHA256 content-addressable storage |
+| **Pictures** | Images with SHA256 content-addressable storage |
 | **Pictures_Metadata** | Comprehensive image metadata (EXIF, file properties) |
 | **Texts** | HTR/OCR transcription results with confidence scores |
 | **Text_Segments** | Text regions detected by RF-DETR |
 | **Text_Lines** | Individual text lines with polygon boundaries |
 | **Text_Language_Detections** | Detected languages with confidence rankings |
 | **Processing_Status** | Pipeline status tracking |
+| **Languages** | Reference list of language codes/names (seeded automatically) |
+| **Keywords** | Keyword vocabulary used for tagging |
+| **Document_Keywords** | Links documents to keywords with relevance/frequency |
+| **Metadata_General** | Generic key-value metadata per document (written by indexer-core) |
+| **Metadata_Entities** | Named entities extracted from texts (written by indexer-core) |
+| **Metadata_Sensitive** | Sensitive content (PII) findings per text |
+| **Sentiment_Analysis** | Sentiment label and score per text (written by indexer-core) |
 
 
 ## Database Schema
@@ -388,8 +403,15 @@ rm -rf ./dbdata/postgres_archxai ./minio_data
 ## Troubleshooting
 
 ```bash
-# Check logs
+# Check logs (service names match docker-compose.yaml)
 docker compose logs postgres-archxai
 docker compose logs minio-archxai
 docker compose logs adminer-archxai
+docker compose logs langdetect-archxai
+docker compose logs data-retriever
+docker compose logs image-enhance-archxai
+docker compose logs metadata-archxai
+
+# Follow all logs live (Ctrl+C to stop)
+docker compose logs -f
 ```
