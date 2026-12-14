@@ -23,6 +23,7 @@ class TextSchema(BaseModel):
     text_origin: str
     detected_language_code: Optional[str] = None
     confidence_score: Optional[float] = None
+    page_number: Optional[int] = None
     lines: List[TextLineSchema] = []
 
     class Config:

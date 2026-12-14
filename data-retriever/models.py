@@ -28,6 +28,7 @@ class Text(Base):
     corrected_text = Column(SQLText)
     text_origin = Column(String(20), nullable=False, default="OCR")
     confidence_score = Column(Integer)
+    page_number = Column(Integer)
     detected_language_code = Column(String(10))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

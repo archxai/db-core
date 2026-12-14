@@ -62,7 +62,7 @@ psql -h localhost -p 5432 -U archxai_user archxai_db
 
 ### S3 Storage
 
-The storage uses SeaweedFS with an S3-compatible API. Two buckets are provisioned automatically on startup: `archxai-images` (scanned images) and `archxai-born-digital` (born-digital files for indexer-core). Use any S3 client:
+The storage uses SeaweedFS with an S3-compatible API. Two buckets are provisioned automatically on startup: `archxai-images` (scanned images) and `archxai-born-digital` (born-digital files for enricher-core). Use any S3 client:
 
 ```bash
 # AWS CLI
@@ -222,13 +222,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_pictures_hash_unique" ON "Pictures" ("sha
 
 #### 5. Texts
 
-Core result table storing HTR/OCR transcription results.
+Core result table storing HTR/OCR transcription results and born-digital texts.
 
 ```sql
 CREATE TABLE "Texts" (
     "text_id" SERIAL PRIMARY KEY,
     "document_id" INTEGER NOT NULL REFERENCES "Documents" ON DELETE CASCADE,
     "picture_id" INTEGER REFERENCES "Pictures" ON DELETE SET NULL,
+    "page_number" INTEGER CHECK ("page_number" IS NULL OR "page_number" >= 0),
+        -- Source page for multi-page born-digital files (written by enricher-core).
+        -- NULL for HTR/OCR texts: each scanned page is its own Pictures row there.
     "original_raw_text" TEXT NOT NULL,
     "corrected_text" TEXT,  -- Updated by trigger when Text_Lines change
     "raw_text_sha256" CHAR(64),
@@ -332,7 +335,7 @@ CREATE TABLE IF NOT EXISTS "Keywords" (
 
 #### 9. Metadata_General & Document_Keywords
 
-Generic per-document metadata and keyword tags (written by indexer-core).
+Generic per-document metadata and keyword tags (written by enricher-core).
 
 ```sql
 CREATE TABLE IF NOT EXISTS "Metadata_General" (
@@ -367,7 +370,7 @@ CREATE TABLE IF NOT EXISTS "Document_Keywords" (
 
 #### 10. Metadata_Entities
 
-Named entities extracted from texts (indexer-core). A unique dedup index (`NULLS NOT DISTINCT`, PostgreSQL 15+) makes enrichment upserts idempotent, even with NULL character positions.
+Named entities extracted from texts (enricher-core). A unique dedup index (`NULLS NOT DISTINCT`, PostgreSQL 15+) makes enrichment upserts idempotent, even with NULL character positions.
 
 ```sql
 CREATE TABLE IF NOT EXISTS "Metadata_Entities" (
@@ -514,9 +517,9 @@ AFTER INSERT OR UPDATE OR DELETE ON "Text_Lines"
 FOR EACH ROW EXECUTE FUNCTION update_master_text();
 ```
 
-### Real-Time Indexer Notification (LISTEN/NOTIFY)
+### Real-Time Enricher Notification (LISTEN/NOTIFY)
 
-Every new `Texts` row fires a `pg_notify('new_text', ...)` event so indexer-core can detect new texts in real time (worker: `USE_LISTEN_NOTIFY`). If no session is listening, notifications are simply dropped — harmless to the HTR/OCR pipeline.
+Every new `Texts` row fires a `pg_notify('new_text', ...)` event so enricher-core can detect new texts in real time (worker: `USE_LISTEN_NOTIFY`). If no session is listening, notifications are simply dropped — harmless to the HTR/OCR pipeline.
 
 ```sql
 CREATE OR REPLACE TRIGGER "trg_notify_new_text"
@@ -563,7 +566,7 @@ CREATE INDEX "idx_lines_orientation" ON "Text_Lines" ("text_id", "orientation");
 CREATE INDEX "idx_langdetect_text_id" ON "Text_Language_Detections" ("text_id");
 CREATE INDEX "idx_langdetect_lang_code" ON "Text_Language_Detections" ("lang_code");
 
--- Indexer-core enrichment tables
+-- Enricher-core enrichment tables
 CREATE INDEX "idx_entities_text_id" ON "Metadata_Entities" ("text_id");
 CREATE INDEX "idx_sensitive_text_id" ON "Metadata_Sensitive" ("text_id");
 CREATE INDEX "idx_sentiment_text_id" ON "Sentiment_Analysis" ("text_id");
@@ -639,7 +642,7 @@ POST http://image-enhance-archxai/preprocess
 | `METADATA_PORT` | No | Host port for metadata debug access (off by default) |
 | `DATA_RETRIEVER_PORT` | No | Host port for the data-retriever API (default: `13110`) |
 
-### Consumer-Side Variables (htr-core / indexer-core)
+### Consumer-Side Variables (htr-core / enricher-core)
 
 These are set in the **consuming** service, not in db-core:
 
@@ -745,7 +748,7 @@ tar czf s3_backup.tar.gz ./minio_data
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 2026-12-10 | Current | Indexer-core readiness: `text_origin='Extracted'`, Sentiment_Analysis UNIQUE(text_id), Metadata_Entities NULLS NOT DISTINCT dedup index, LISTEN/NOTIFY `new_text` trigger, `archxai-born-digital` bucket |
+| 2026-12-10 | Current | Enricher-core readiness: `text_origin='Extracted'`, Sentiment_Analysis UNIQUE(text_id), Metadata_Entities NULLS NOT DISTINCT dedup index, LISTEN/NOTIFY `new_text` trigger, `archxai-born-digital` bucket |
 | 2026-08-20 | Previous | Region→Line architecture, polygon_coords, text_line_orientation, line_count, Pictures_Metadata split |
 | 2026-08-11 | Older | Added line_segment_id, optimized indexes |
 | 2026-07-10 | Initial | Full schema with all tables and triggers |

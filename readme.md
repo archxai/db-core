@@ -7,7 +7,7 @@ Database and storage infrastructure for the ArchXAI HTR and OCR pipelines.
 ## What It Does
 
 - **PostgreSQL Database**: Stores document metadata, HTR results, text lines with bounding boxes, detected languages, and processing status.
-- **SeaweedFS (S3-Compatible)**: Object storage for original and processed images using content-addressable storage (SHA256). Two buckets are provisioned automatically: `archxai-images` (scanned images) and `archxai-born-digital` (born-digital files ingested by indexer-core).
+- **SeaweedFS (S3-Compatible)**: Object storage for original and processed images using content-addressable storage (SHA256). Two buckets are provisioned automatically: `archxai-images` (scanned images) and `archxai-born-digital` (born-digital files ingested by enricher-core).
 - **Adminer**: Web-based database management interface.
 - **Language Detection** (`langdetect-archxai`): Dual-engine language detection (fastText + py3langid).
 - **Image Enhancement** (`image-enhance-archxai`): Preprocessing and enhancement of manuscript images.
@@ -137,10 +137,10 @@ psql -h localhost -p 5432 -U archxai_user archxai_db
 | **Languages** | Reference list of language codes/names (seeded automatically) |
 | **Keywords** | Keyword vocabulary used for tagging |
 | **Document_Keywords** | Links documents to keywords with relevance/frequency |
-| **Metadata_General** | Generic key-value metadata per document (written by indexer-core) |
-| **Metadata_Entities** | Named entities extracted from texts (written by indexer-core) |
+| **Metadata_General** | Generic key-value metadata per document (written by enricher-core) |
+| **Metadata_Entities** | Named entities extracted from texts (written by enricher-core) |
 | **Metadata_Sensitive** | Sensitive content (PII) findings per text |
-| **Sentiment_Analysis** | Sentiment label and score per text (written by indexer-core) |
+| **Sentiment_Analysis** | Sentiment label and score per text (written by enricher-core) |
 
 
 ## Database Schema

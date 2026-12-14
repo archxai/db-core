@@ -1,13 +1,18 @@
 -- =============================================================================
 -- ArchXAI Database Schema (Region→Line Architecture)
--- Version: 2026-12-10
+-- Version: 2026-12-11
 -- Model:   Kansallisarkisto/rfdetr-textline-textregion-detection-2xl
 --
--- Changelog 2026-12-10 (indexer-core readiness):
---   - text_origin enum value 'Extracted' (born-digital files ingested by indexer-core)
+-- Changelog 2026-12-11 (born-digital multi-page support):
+--   - Texts.page_number INTEGER: source page for multi-page born-digital
+--     files (written by enricher-core); NULL for HTR/OCR texts, where each
+--     scanned page is its own Pictures row. Additive, no-op for HTR/OCR.
+--
+-- Changelog 2026-12-10 (enricher-core readiness):
+--   - text_origin enum value 'Extracted' (born-digital files ingested by enricher-core)
 --   - Sentiment_Analysis: UNIQUE (text_id) constraint (idempotent enrichment upserts)
 --   - Metadata_Entities:  unique dedup index incl. NULL positions (NULLS NOT DISTINCT, PG15+)
---   - LISTEN/NOTIFY trigger 'new_text' on Texts inserts (real-time indexer detection)
+--   - LISTEN/NOTIFY trigger 'new_text' on Texts inserts (real-time enricher detection)
 --   These additions are no-ops for the HTR/OCR pipeline: htr-core does not write
 --   Sentiment_Analysis, Metadata_Entities or Metadata_General, and enum changes are additive.
 -- =============================================================================
@@ -155,6 +160,8 @@ CREATE TABLE IF NOT EXISTS "Texts" (
     "text_id"                  SERIAL PRIMARY KEY,
     "document_id"              INTEGER NOT NULL,
     "picture_id"               INTEGER,
+    "page_number"              INTEGER
+                               CHECK ("page_number" IS NULL OR "page_number" >= 0),
     "original_raw_text"        TEXT NOT NULL,
     "corrected_text"           TEXT,
     "raw_text_sha256"          CHAR(64),
@@ -293,7 +300,7 @@ CREATE TABLE IF NOT EXISTS "Metadata_Entities" (
     )
 );
 
--- Indexer-core entity dedup: one row per (text, type, value, positions).
+-- Enricher-core entity dedup: one row per (text, type, value, positions).
 -- NULLS NOT DISTINCT (PostgreSQL 15+) is an index-level clause and must come
 -- after the column list, so duplicate entities with NULL positions are caught too.
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_entity_dedup"
@@ -408,21 +415,21 @@ CREATE INDEX "idx_sentiment_text_id"   ON "Sentiment_Analysis"  ("text_id");
 CREATE INDEX "idx_genmeta_document_id" ON "Metadata_General"    ("document_id");
 
 -- =============================================================================
--- INDEXER PERFORMANCE NOTES
+-- ENRICHER PERFORMANCE NOTES
 -- =============================================================================
 -- NOTE: an earlier version of this schema tried to create a partial index
 -- "idx_texts_needs_indexing" with a "WHERE NOT EXISTS (...)" predicate.
 -- PostgreSQL does not allow subqueries in index predicates, so that statement
--- aborted fresh installations midway. The indexer's polling query
+-- aborted fresh installations midway. The enricher's polling query
 -- (anti-joins against Sentiment_Analysis / Metadata_Entities on text_id) is
 -- served well by the primary keys and the "idx_sentiment_text_id" /
 -- "idx_entities_text_id" indexes above - no extra index is needed.
 
 -- =============================================================================
--- INDEXER REAL-TIME SUPPORT (LISTEN/NOTIFY)
+-- ENRICHER REAL-TIME SUPPORT (LISTEN/NOTIFY)
 -- =============================================================================
 
--- indexer-core listens on channel 'new_text' for real-time detection of new
+-- enricher-core listens on channel 'new_text' for real-time detection of new
 -- texts (worker: USE_LISTEN_NOTIFY). If no session listens, notifications are
 -- simply dropped, so this trigger is harmless to the HTR/OCR pipeline.
 CREATE OR REPLACE FUNCTION "notify_new_text"() RETURNS trigger AS $$

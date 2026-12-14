@@ -240,15 +240,15 @@ Document  (e.g. one book or case file)
   │           ├── Text_Language_Detections  (e.g. Finnish 98 %)
   │           └── Processing_Status  (Pending / Processing / Completed / Failed)
   │
-  ├── Metadata_General  (key–value facts, written by indexer-core)
-  └── Document_Keywords (keyword tags, written by indexer-core)
+  ├── Metadata_General  (key–value facts, written by enricher-core)
+  └── Document_Keywords (keyword tags, written by enricher-core)
 ```
 
 Key things to know:
 
 - **Images live in SeaweedFS, not in the database.** The database only stores the *path* and the image's **SHA256 hash** (its fingerprint). Identical images are stored only once — automatic deduplication.
 - **Corrected text is automatic**: editing a `Text_Lines` row updates the parent `Texts.corrected_text` via a database trigger.
-- The schema also supports the **indexer-core** service (born-digital ingestion, keyword/entity/sentiment enrichment). Those tables stay empty until indexer-core runs.
+- The schema also supports the **enricher-core** service (born-digital ingestion, keyword/entity/sentiment enrichment). Those tables stay empty until enricher-core runs.
 
 ---
 
